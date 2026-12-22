@@ -57,6 +57,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import coil.compose.AsyncImage
 import com.example.ui.theme.OrientBorderBlue
 import com.example.ui.theme.OrientDeepNavy
 import com.example.ui.theme.OrientElectricBlue
@@ -88,6 +89,7 @@ fun HomeHubScreen(
     virtualMac: String,
     onSelectCard: (Int, OrientNavTab) -> Unit,
     onPlayRecommended: (RecommendedMediaItem) -> Unit,
+    onOpenPlaylists: () -> Unit,
     onSeeAllRecommended: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMacDialog: () -> Unit
@@ -145,8 +147,8 @@ fun HomeHubScreen(
         )
     }
 
-    var currentTimeStr by remember { mutableStateOf("21:45") }
-    var currentDateStr by remember { mutableStateOf("Sam. 16 Nov. 2026") }
+    var currentTimeStr by remember { mutableStateOf("") }
+    var currentDateStr by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         val timeFmt = SimpleDateFormat("HH:mm", Locale.FRANCE)
@@ -479,8 +481,27 @@ fun HomeHubScreen(
                     }
                 }
 
-                // 8 Poster Cards Row with High-Contrast Navy/Turquoise Borders
-                LazyRow(
+                if (recommendedItems.isEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(106.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, OrientBorderBlue, RoundedCornerShape(10.dp))
+                            .clickable { onOpenPlaylists() }
+                            .padding(horizontal = 20.dp)
+                            .testTag("home_add_playlist"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Ajoutez une playlist pour voir ici vos films et séries",
+                            color = OrientTextSecondary,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+
+                if (recommendedItems.isNotEmpty()) LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(106.dp),
@@ -501,8 +522,8 @@ fun HomeHubScreen(
                                 .clickable { onPlayRecommended(item) }
                                 .testTag("rec_poster_${item.id}")
                         ) {
-                            Image(
-                                painter = painterResource(id = item.posterRes),
+                            AsyncImage(
+                                model = item.posterUrl,
                                 contentDescription = "${item.title} (${item.categoryBadge})",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()

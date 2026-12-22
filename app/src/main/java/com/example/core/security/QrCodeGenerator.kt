@@ -2,6 +2,7 @@ package com.example.core.security
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import com.example.BuildConfig
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -13,7 +14,10 @@ object QrCodeGenerator {
         deviceKey: String,
         sizePx: Int = 512
     ): Bitmap {
-        val payload = "orientplayer://activate?mac=$virtualMac&code=$activationCode&key=$deviceKey"
+        // Les identifiants suivent le # : ils ne sont donc jamais envoyés au serveur web ni journalisés.
+        val site = BuildConfig.CLIENT_SITE_URL.trim().trimEnd('/')
+        val payload = if (site.startsWith("https://")) "$site/#mac=$virtualMac&key=$deviceKey"
+        else "orientplayer://activate?mac=$virtualMac&code=$activationCode&key=$deviceKey"
         return try {
             val hints = mapOf(
                 EncodeHintType.MARGIN to 1,

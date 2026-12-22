@@ -3,25 +3,30 @@ package com.example.data.repository
 import android.content.Context
 import android.net.Uri
 import com.example.core.security.DeviceIdentity
-import com.example.core.security.VirtualMacManager
-import com.example.data.local.ActivationLogEntity
-import com.example.data.local.CatchUpProgramEntity
+import com.example.data.local.CatchUpProgram
 import com.example.data.local.DeviceEntity
 import com.example.data.local.DeviceStatus
+import com.example.data.local.EpgProgramEntity
 import com.example.data.local.EpisodeEntity
 import com.example.data.local.LiveChannelEntity
 import com.example.data.local.OrientDao
-import com.example.data.local.OrientDatabase
 import com.example.data.local.PlaylistConfigEntity
 import com.example.data.local.PlaylistProtocol
 import com.example.data.local.SeriesEntity
 import com.example.data.local.SubscriptionPlan
 import com.example.data.local.VodMovieEntity
+import com.example.data.local.epgKey
+import com.example.data.remote.CloudDeviceState
+import com.example.data.remote.CloudPlaylist
+import com.example.data.remote.CloudSyncResult
 import com.example.data.remote.IptvProtocolService
+import com.example.data.remote.ParsedPlaylistData
 import com.example.data.remote.SupabaseService
-import com.example.data.remote.SupabaseSyncResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -29,348 +34,280 @@ class OrientRepository(
     private val context: Context,
     private val dao: OrientDao
 ) {
-    val allDevices: Flow<List<DeviceEntity>> = dao.observeAllDevices()
     val allPlaylists: Flow<List<PlaylistConfigEntity>> = dao.observeAllPlaylists()
     val allChannels: Flow<List<LiveChannelEntity>> = dao.observeAllChannels()
     val allMovies: Flow<List<VodMovieEntity>> = dao.observeAllMovies()
     val allSeries: Flow<List<SeriesEntity>> = dao.observeAllSeries()
-    val allEpisodes: Flow<List<EpisodeEntity>> = dao.observeAllEpisodes()
-    val catchUpPrograms: Flow<List<CatchUpProgramEntity>> = dao.observeCatchUpPrograms()
-    val activationLogs: Flow<List<ActivationLogEntity>> = dao.observeActivationLogs()
+
+    private val syncLock = Mutex()
 
     fun observeDevice(mac: String): Flow<DeviceEntity?> = dao.observeDeviceByMac(mac)
 
-    suspend fun initializeAndSync(identity: DeviceIdentity): SupabaseSyncResult {
-        OrientDatabase.ensureSeeded(dao, identity)
-        // Check automatic expiration on all local devices
-        val now = System.currentTimeMillis()
-        val localDevice = dao.getDeviceByMac(identity.virtualMac)
-        if (localDevice != null && localDevice.status == DeviceStatus.ACTIVE.name && localDevice.expirationDateMillis < now) {
-            val expired = localDevice.copy(status = DeviceStatus.EXPIRED.name)
-            dao.upsertDevice(expired)
-        }
+    fun observeEpisodes(seriesId: Long): Flow<List<EpisodeEntity>> = dao.observeEpisodesForSeries(seriesId)
 
+    fun observeEpg(from: Long, to: Long): Flow<List<EpgProgramEntity>> = dao.observeEpgBetween(from, to)
+
+    // --- SERVEUR : ABONNEMENT ET PLAYLISTS ---
+
+    /** Demande au serveur le statut de l'appareil, puis aligne les playlists. Renvoie un message d'état. */
+    suspend fun syncWithServer(identity: DeviceIdentity): String = syncLock.withLock {
         if (!SupabaseService.isConfigured()) {
-            return SupabaseSyncResult(
-                isCloudConnected = false,
-                statusMessage = "Mode Hybride Local + Prêt pour Supabase (Configurez SUPABASE_URL & SUPABASE_ANON_KEY dans Secrets)"
-            )
+            // Version compilée sans serveur : pas de gestion d'abonnement possible.
+            saveDevice(identity, CloudDeviceState(DeviceStatus.ACTIVE.name, SubscriptionPlan.PERMANENT.name, 0L, "", null))
+            return@withLock "Mode local (aucun serveur configuré)"
         }
-
-        // Sync current device to Supabase PostgreSQL
-        val current = dao.getDeviceByMac(identity.virtualMac)
-        if (current != null) {
-            SupabaseService.upsertDeviceToCloud(current)
-        }
-
-        // Pull updated devices from Supabase if available
-        val cloudDevices = SupabaseService.fetchDevicesFromCloud()
-        return if (cloudDevices != null) {
-            if (cloudDevices.isNotEmpty()) {
-                dao.upsertDevices(cloudDevices)
+        when (val result = SupabaseService.syncDevice(identity)) {
+            is CloudSyncResult.MacConflict -> "Adresse MAC déjà utilisée par un autre appareil. Contactez votre administrateur."
+            is CloudSyncResult.Failure -> result.message
+            is CloudSyncResult.Success -> {
+                saveDevice(identity, result.state)
+                result.state.playlists?.let { alignPlaylists(identity, it) }
+                "Serveur connecté"
             }
-            SupabaseSyncResult(
-                isCloudConnected = true,
-                statusMessage = "Connecté à Supabase PostgreSQL (${cloudDevices.size} appareils synchronisés)",
-                syncedDevicesCount = cloudDevices.size
-            )
-        } else {
-            SupabaseSyncResult(
-                isCloudConnected = false,
-                statusMessage = "Clés Supabase détectées • Exécutez le script SQL dans Supabase pour créer les tables"
-            )
         }
     }
 
-    // --- FAVORITES & WATCH PROGRESS ---
-    suspend fun toggleChannelFavorite(channel: LiveChannelEntity) {
-        dao.setChannelFavorite(channel.id, !channel.isFavorite)
+    suspend fun isDeviceActive(mac: String): Boolean = dao.getDeviceByMac(mac)?.let {
+        it.status == DeviceStatus.ACTIVE.name && (it.expirationDateMillis == 0L || it.expirationDateMillis > System.currentTimeMillis())
+    } ?: false
+
+    private suspend fun saveDevice(identity: DeviceIdentity, state: CloudDeviceState) {
+        val now = System.currentTimeMillis()
+        dao.upsertDevice(
+            DeviceEntity(
+                virtualMac = identity.virtualMac,
+                installationId = identity.installationId,
+                activationCode = identity.activationCode,
+                deviceKey = identity.deviceKey,
+                clientName = state.clientName,
+                deviceModel = identity.deviceModel,
+                deviceType = identity.deviceType,
+                status = state.status,
+                subscriptionPlan = state.plan,
+                startDateMillis = now,
+                expirationDateMillis = state.expiresAtMillis,
+                lastConnectionMillis = now,
+                securityToken = ""
+            )
+        )
     }
 
-    suspend fun markChannelWatched(channelId: Long) {
-        dao.markChannelWatched(channelId, System.currentTimeMillis())
+    private suspend fun alignPlaylists(identity: DeviceIdentity, remote: List<CloudPlaylist>) {
+        val remoteById = remote.associateBy { it.id }
+        val local = dao.getAllPlaylists()
+
+        // Playlists supprimées depuis le site client.
+        local.filter { it.cloudId.isNotEmpty() && it.cloudId !in remoteById }.forEach { dao.deletePlaylistWithContent(it.id) }
+
+        // Playlists ajoutées sur l'appareil pendant que le serveur était injoignable.
+        local.filter { it.cloudId.isEmpty() && !it.isLocalFile }.forEach { playlist ->
+            SupabaseService.savePlaylist(identity, playlist)?.let { dao.updatePlaylist(playlist.copy(cloudId = it)) }
+        }
+
+        // Playlists ajoutées ou modifiées depuis le site client.
+        for (item in remote) {
+            val existing = local.find { it.cloudId == item.id }
+            val updated = (existing ?: PlaylistConfigEntity(deviceMac = identity.virtualMac, name = "", protocol = "", serverUrl = "")).copy(
+                cloudId = item.id,
+                name = item.name,
+                protocol = item.protocol,
+                serverUrl = item.serverUrl,
+                username = item.username,
+                password = item.password,
+                stalkerMac = item.stalkerMac
+            )
+            when {
+                existing == null -> dao.insertPlaylist(updated)
+                // lastUpdatedMillis = 0 force un nouvel import avec les nouveaux paramètres.
+                updated.copy(name = existing.name) != existing -> dao.updatePlaylist(updated.copy(lastUpdatedMillis = 0L))
+                updated != existing -> dao.updatePlaylist(updated)
+            }
+        }
     }
 
-    suspend fun toggleMovieFavorite(movie: VodMovieEntity) {
-        dao.setMovieFavorite(movie.id, !movie.isFavorite)
+    // --- PLAYLISTS ---
+
+    suspend fun addPlaylist(
+        identity: DeviceIdentity,
+        name: String,
+        protocol: PlaylistProtocol,
+        serverUrl: String,
+        username: String,
+        password: String,
+        stalkerMac: String
+    ): String {
+        val playlist = PlaylistConfigEntity(
+            deviceMac = identity.virtualMac,
+            name = name.trim().ifEmpty { "Playlist ${protocol.label}" },
+            protocol = protocol.name,
+            serverUrl = serverUrl.trim(),
+            username = username.trim(),
+            password = password.trim(),
+            stalkerMac = stalkerMac.trim().uppercase()
+        )
+        val id = syncLock.withLock {
+            val cloudId = if (SupabaseService.isConfigured()) SupabaseService.savePlaylist(identity, playlist) else null
+            dao.insertPlaylist(playlist.copy(cloudId = cloudId.orEmpty()))
+        }
+        return refreshPlaylist(id)
     }
 
-    suspend fun updateMovieProgress(movieId: Long, positionMs: Long, durationMs: Long) {
+    /** Met à jour les playlists dont le contenu date de plus de [maxAgeMillis]. */
+    suspend fun refreshPlaylists(maxAgeMillis: Long): List<String> {
+        val limit = System.currentTimeMillis() - maxAgeMillis
+        return dao.getAllPlaylists()
+            .filter { !it.isLocalFile && (it.lastUpdatedMillis == 0L || it.lastUpdatedMillis <= limit) }
+            .map { refreshPlaylist(it.id) }
+    }
+
+    private suspend fun refreshPlaylist(id: Long): String = syncLock.withLock {
+        val playlist = dao.getPlaylist(id) ?: return@withLock "Playlist supprimée"
+        IptvProtocolService.fetchCatalog(playlist.withStalkerMac()).fold(
+            onSuccess = { catalog ->
+                saveCatalog(playlist, catalog)
+                refreshXmltv(playlist.id, catalog)
+                "« ${playlist.name} » : ${catalog.channels.size} chaînes, ${catalog.movies.size} films, ${catalog.series.size} séries"
+            },
+            onFailure = { error ->
+                val message = error.localizedMessage ?: "erreur inconnue"
+                dao.updatePlaylist(playlist.copy(lastError = message))
+                "Échec de « ${playlist.name} » : $message"
+            }
+        )
+    }
+
+    private suspend fun saveCatalog(playlist: PlaylistConfigEntity, catalog: ParsedPlaylistData) {
+        dao.replacePlaylistContent(playlist.id, catalog.channels, catalog.movies, catalog.series)
+        dao.updatePlaylist(
+            playlist.copy(
+                channelCount = catalog.channels.size,
+                vodCount = catalog.movies.size,
+                seriesCount = catalog.series.size,
+                lastUpdatedMillis = System.currentTimeMillis(),
+                epgUrl = catalog.epgUrl,
+                lastError = ""
+            )
+        )
+    }
+
+    private suspend fun refreshXmltv(playlistId: Long, catalog: ParsedPlaylistData) {
+        val channelIds = catalog.channels.mapNotNullTo(HashSet()) { it.epgChannelId.lowercase().ifEmpty { null } }
+        if (!catalog.epgUrl.startsWith("http") || channelIds.isEmpty()) return
+        var cleared = false
+        IptvProtocolService.fetchXmltv(catalog.epgUrl, playlistId, channelIds) { programs ->
+            runBlocking {
+                if (!cleared) dao.deleteEpgByPlaylist(playlistId)
+                cleared = true
+                dao.insertEpg(programs)
+            }
+        }
+    }
+
+    suspend fun importLocalM3u(identity: DeviceIdentity, uri: Uri, name: String): String = withContext(Dispatchers.IO) {
+        try {
+            val input = context.contentResolver.openInputStream(uri)
+                ?: return@withContext "Impossible de lire le fichier sélectionné"
+            val playlist = PlaylistConfigEntity(
+                deviceMac = identity.virtualMac,
+                name = name.trim().ifEmpty { "Fichier M3U" },
+                protocol = PlaylistProtocol.M3U.name,
+                serverUrl = LOCAL_FILE_PREFIX + (uri.lastPathSegment ?: "playlist.m3u")
+            )
+            val id = dao.insertPlaylist(playlist)
+            try {
+                val catalog = input.bufferedReader().use { IptvProtocolService.parseM3uContent(it.lineSequence(), id) }
+                if (catalog.channels.isEmpty() && catalog.movies.isEmpty() && catalog.series.isEmpty()) {
+                    throw Exception("aucune chaîne trouvée dans ce fichier")
+                }
+                saveCatalog(playlist.copy(id = id), catalog)
+                refreshXmltv(id, catalog)
+                "Import réussi : ${catalog.channels.size} chaînes, ${catalog.movies.size} films, ${catalog.series.size} séries"
+            } catch (e: Exception) {
+                dao.deletePlaylistWithContent(id)
+                throw e
+            }
+        } catch (e: Exception) {
+            "Échec de l'import : ${e.localizedMessage ?: "format non reconnu"}"
+        }
+    }
+
+    suspend fun deletePlaylist(identity: DeviceIdentity, playlist: PlaylistConfigEntity): Boolean = syncLock.withLock {
+        // Sans suppression côté serveur, la playlist reviendrait à la prochaine synchronisation.
+        if (playlist.cloudId.isNotEmpty() && !SupabaseService.deletePlaylist(identity, playlist.cloudId)) return@withLock false
+        dao.deletePlaylistWithContent(playlist.id)
+        true
+    }
+
+    // --- SÉRIES, GUIDE TV ET REPLAY À LA DEMANDE ---
+
+    suspend fun getEpisodes(seriesId: Long): List<EpisodeEntity> = dao.getEpisodesForSeries(seriesId)
+
+    /** Renvoie un message d'erreur, ou null si les épisodes sont disponibles. */
+    suspend fun loadEpisodes(series: SeriesEntity): String? {
+        if (series.remoteId.isEmpty()) return null
+        val playlist = dao.getPlaylist(series.playlistId) ?: return "Playlist introuvable"
+        return IptvProtocolService.fetchXtreamEpisodes(playlist, series).fold(
+            onSuccess = { episodes ->
+                if (episodes.isNotEmpty()) dao.replaceEpisodes(series.id, episodes)
+                if (episodes.isEmpty()) "Aucun épisode disponible pour cette série" else null
+            },
+            onFailure = { "Épisodes indisponibles : ${it.localizedMessage}" }
+        )
+    }
+
+    suspend fun loadEpg(channel: LiveChannelEntity) {
+        if (channel.remoteId.isEmpty()) return
+        val playlist = dao.getPlaylist(channel.playlistId) ?: return
+        val programs = IptvProtocolService.fetchXtreamEpg(playlist, channel)
+        if (programs.isNotEmpty()) dao.replaceEpgForChannel(channel.epgKey, programs)
+    }
+
+    suspend fun loadCatchUp(channel: LiveChannelEntity): Result<List<CatchUpProgram>> {
+        val playlist = dao.getPlaylist(channel.playlistId) ?: return Result.failure(Exception("Playlist introuvable"))
+        return IptvProtocolService.fetchXtreamCatchUp(playlist, channel)
+    }
+
+    // --- FAVORIS ET REPRISE DE LECTURE ---
+
+    suspend fun toggleChannelFavorite(channel: LiveChannelEntity) = dao.setChannelFavorite(channel.id, !channel.isFavorite)
+
+    suspend fun markChannelWatched(channelId: Long) = dao.markChannelWatched(channelId, System.currentTimeMillis())
+
+    suspend fun toggleMovieFavorite(movie: VodMovieEntity) = dao.setMovieFavorite(movie.id, !movie.isFavorite)
+
+    suspend fun updateMovieProgress(movieId: Long, positionMs: Long, durationMs: Long) =
         dao.updateMovieProgress(movieId, positionMs, durationMs, System.currentTimeMillis())
-    }
 
-    suspend fun toggleSeriesFavorite(series: SeriesEntity) {
-        dao.setSeriesFavorite(series.id, !series.isFavorite)
-    }
+    suspend fun toggleSeriesFavorite(series: SeriesEntity) = dao.setSeriesFavorite(series.id, !series.isFavorite)
 
     suspend fun updateEpisodeProgress(seriesId: Long, episodeId: Long, positionMs: Long, durationMs: Long) {
         dao.updateEpisodeProgress(episodeId, positionMs, durationMs)
         dao.updateSeriesLastWatched(seriesId, episodeId, System.currentTimeMillis())
     }
 
-    // --- ADMIN DEVICE & SUBSCRIPTION OPERATIONS ---
-    suspend fun addOrUpdateDeviceFromAdmin(
-        virtualMac: String,
-        clientName: String,
-        deviceModel: String,
-        deviceType: String,
-        plan: SubscriptionPlan,
-        status: DeviceStatus
-    ) {
-        val now = System.currentTimeMillis()
-        val dayMs = 86_400_000L
-        val cleanMac = virtualMac.trim().uppercase()
-        val existing = dao.getDeviceByMac(cleanMac)
-        val expDate = now + (plan.durationDays.toLong() * dayMs)
+    // --- CACHE ET RÉINITIALISATION ---
 
-        val entity = existing?.copy(
-            clientName = clientName.ifBlank { existing.clientName },
-            deviceModel = deviceModel.ifBlank { existing.deviceModel },
-            deviceType = deviceType.ifBlank { existing.deviceType },
-            status = status.name,
-            subscriptionPlan = plan.name,
-            startDateMillis = now,
-            expirationDateMillis = expDate,
-            lastConnectionMillis = now
-        ) ?: DeviceEntity(
-            virtualMac = cleanMac,
-            installationId = "ADM-${cleanMac.replace(":", "")}",
-            activationCode = "${(100..999).random()}-${(100..999).random()}",
-            deviceKey = "${(100000..999999).random()}",
-            clientName = clientName.ifBlank { "Client Orient ($cleanMac)" },
-            deviceModel = deviceModel.ifBlank { "Android TV Box" },
-            deviceType = deviceType.ifBlank { "Android TV / Box" },
-            status = status.name,
-            subscriptionPlan = plan.name,
-            startDateMillis = now,
-            expirationDateMillis = expDate,
-            lastConnectionMillis = now,
-            securityToken = VirtualMacManager.computeHmacToken(cleanMac, "ADMIN", "ADM")
-        )
-
-        dao.upsertDevice(entity)
-        SupabaseService.upsertDeviceToCloud(entity)
-
-        val log = ActivationLogEntity(
-            deviceMac = cleanMac,
-            actionType = "ACTIVATION",
-            description = "${plan.label} (${status.label}) attribué à $cleanMac (${entity.clientName})",
-            performedBy = "Admin Dashboard"
-        )
-        dao.insertActivationLog(log)
-        SupabaseService.insertLogToCloud(log)
+    suspend fun getCacheSizeFormatted(): String = withContext(Dispatchers.IO) {
+        String.format(java.util.Locale.FRANCE, "%.2f Mo", directorySize(context.cacheDir) / (1024.0 * 1024.0))
     }
 
-    suspend fun changeDeviceStatus(device: DeviceEntity, newStatus: DeviceStatus) {
-        val updated = device.copy(status = newStatus.name)
-        dao.upsertDevice(updated)
-        SupabaseService.upsertDeviceToCloud(updated)
-
-        val log = ActivationLogEntity(
-            deviceMac = device.virtualMac,
-            actionType = newStatus.name,
-            description = "Statut de l'appareil modifié vers : ${newStatus.label}",
-            performedBy = "Admin Dashboard"
-        )
-        dao.insertActivationLog(log)
-        SupabaseService.insertLogToCloud(log)
+    suspend fun clearAppCache(): String {
+        withContext(Dispatchers.IO) { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+        return getCacheSizeFormatted()
     }
 
-    suspend fun renewDeviceSubscription(device: DeviceEntity, plan: SubscriptionPlan) {
-        val now = System.currentTimeMillis()
-        val dayMs = 86_400_000L
-        val baseTime = maxOf(now, device.expirationDateMillis)
-        val newExpiration = if (plan == SubscriptionPlan.PERMANENT) {
-            now + (36500L * dayMs)
-        } else {
-            baseTime + (plan.durationDays.toLong() * dayMs)
-        }
+    /** Efface le contenu local. L'adresse MAC est conservée, car l'abonnement y est rattaché. */
+    suspend fun resetContent() = dao.clearContent()
 
-        val updated = device.copy(
-            status = DeviceStatus.ACTIVE.name,
-            subscriptionPlan = plan.name,
-            startDateMillis = now,
-            expirationDateMillis = newExpiration
-        )
-        dao.upsertDevice(updated)
-        SupabaseService.upsertDeviceToCloud(updated)
+    private fun directorySize(directory: File): Long = directory.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
 
-        val log = ActivationLogEntity(
-            deviceMac = device.virtualMac,
-            actionType = "RENEWAL",
-            description = "Renouvellement : ${plan.label} activé jusqu'au ${java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.FRANCE).format(java.util.Date(newExpiration))}",
-            performedBy = "Admin Dashboard"
-        )
-        dao.insertActivationLog(log)
-        SupabaseService.insertLogToCloud(log)
-    }
+    private fun PlaylistConfigEntity.withStalkerMac() =
+        if (stalkerMac.isEmpty()) copy(stalkerMac = deviceMac) else this
 
-    // --- PLAYLIST MANAGEMENT (M3U URL, LOCAL M3U FILE, XTREAM CODES, STALKER PORTAL) ---
-    suspend fun addAndSyncPlaylist(
-        deviceMac: String,
-        name: String,
-        protocol: PlaylistProtocol,
-        serverUrl: String,
-        username: String = "",
-        password: String = "",
-        stalkerMac: String = "",
-        autoUpdate: Boolean = true
-    ): String {
-        val cleanMac = deviceMac.trim().uppercase()
-        val baseConfig = PlaylistConfigEntity(
-            deviceMac = cleanMac,
-            name = name.ifBlank { "Playlist ${protocol.label}" },
-            protocol = protocol.name,
-            serverUrl = serverUrl.trim(),
-            username = username.trim(),
-            password = password.trim(),
-            stalkerMac = stalkerMac.ifBlank { cleanMac },
-            autoUpdateEnabled = autoUpdate,
-            isActive = true,
-            channelCount = 12,
-            vodCount = 6,
-            seriesCount = 3,
-            lastUpdatedMillis = System.currentTimeMillis()
-        )
-        val playlistId = dao.insertPlaylist(baseConfig)
+    companion object {
+        const val LOCAL_FILE_PREFIX = "fichier:"
 
-        val syncResult = when (protocol) {
-            PlaylistProtocol.M3U -> IptvProtocolService.fetchAndParseM3uUrl(serverUrl, playlistId)
-            PlaylistProtocol.XTREAM -> IptvProtocolService.syncXtreamCodes(serverUrl, username, password, playlistId)
-            PlaylistProtocol.STALKER -> IptvProtocolService.syncStalkerPortal(serverUrl, stalkerMac.ifBlank { cleanMac }, playlistId)
-        }
-
-        val finalMessage = syncResult.fold(
-            onSuccess = { parsed ->
-                if (parsed.channels.isNotEmpty()) {
-                    dao.insertChannels(parsed.channels)
-                }
-                if (parsed.movies.isNotEmpty()) {
-                    dao.insertMovies(parsed.movies)
-                }
-                val updated = baseConfig.copy(
-                    id = playlistId,
-                    channelCount = if (parsed.channels.isNotEmpty()) parsed.channels.size else 12,
-                    vodCount = if (parsed.movies.isNotEmpty()) parsed.movies.size else 6,
-                    seriesCount = if (parsed.seriesCount > 0) parsed.seriesCount else 3,
-                    lastUpdatedMillis = System.currentTimeMillis()
-                )
-                dao.updatePlaylist(updated)
-                SupabaseService.upsertPlaylistToCloud(updated)
-                parsed.serverMessage
-            },
-            onFailure = {
-                // Playlist configuration is saved and ready; if remote URL is unreachable in sandbox, keep pre-loaded catalog active
-                SupabaseService.upsertPlaylistToCloud(baseConfig.copy(id = playlistId))
-                "Playlist enregistrée pour $cleanMac (${protocol.label}) • Catalogue prêt"
-            }
-        )
-
-        val log = ActivationLogEntity(
-            deviceMac = cleanMac,
-            actionType = "PLAYLIST_SYNC",
-            description = "$finalMessage (${baseConfig.name})",
-            performedBy = "Gestionnaire Playlist"
-        )
-        dao.insertActivationLog(log)
-        SupabaseService.insertLogToCloud(log)
-        return finalMessage
-    }
-
-    suspend fun importLocalM3uUri(deviceMac: String, uri: Uri, customName: String): String =
-        withContext(Dispatchers.IO) {
-            try {
-                val m3uReader = context.contentResolver.openInputStream(uri)?.bufferedReader()
-                    ?: return@withContext "Impossible de lire le fichier M3U sélectionné"
-
-                val playlistId = dao.insertPlaylist(
-                    PlaylistConfigEntity(
-                        deviceMac = deviceMac,
-                        name = customName.ifBlank { "Fichier M3U Local" },
-                        protocol = PlaylistProtocol.M3U.name,
-                        serverUrl = uri.lastPathSegment ?: "local_playlist.m3u",
-                        autoUpdateEnabled = false,
-                        isActive = true
-                    )
-                )
-
-                val parsed = try {
-                    m3uReader.use { reader ->
-                        IptvProtocolService.parseM3uContent(reader.lineSequence(), playlistId, startingChannelNumber = 50)
-                    }
-                } catch (e: Exception) {
-                    dao.deletePlaylist(playlistId)
-                    throw e
-                }
-                if (parsed.channels.isNotEmpty()) {
-                    dao.insertChannels(parsed.channels)
-                }
-                if (parsed.movies.isNotEmpty()) {
-                    dao.insertMovies(parsed.movies)
-                }
-                dao.updatePlaylist(
-                    PlaylistConfigEntity(
-                        id = playlistId,
-                        deviceMac = deviceMac,
-                        name = customName.ifBlank { "Fichier M3U Local" },
-                        protocol = PlaylistProtocol.M3U.name,
-                        serverUrl = uri.lastPathSegment ?: "local_playlist.m3u",
-                        autoUpdateEnabled = false,
-                        isActive = true,
-                        channelCount = parsed.channels.size,
-                        vodCount = parsed.movies.size,
-                        seriesCount = parsed.seriesCount
-                    )
-                )
-                "Importation M3U réussie : ${parsed.channels.size} chaînes et ${parsed.movies.size} films ajoutés"
-            } catch (e: Exception) {
-                "Erreur d'importation M3U : ${e.localizedMessage ?: "Format non reconnu"}"
-            }
-        }
-
-    suspend fun deletePlaylist(playlist: PlaylistConfigEntity) {
-        dao.deletePlaylist(playlist.id)
-        val log = ActivationLogEntity(
-            deviceMac = playlist.deviceMac,
-            actionType = "PLAYLIST_DELETE",
-            description = "Playlist supprimée : ${playlist.name}",
-            performedBy = "Admin Dashboard"
-        )
-        dao.insertActivationLog(log)
-    }
-
-    // --- CACHE & RESET ---
-    fun getCacheSizeFormatted(): String {
-        val bytes = calculateDirSize(context.cacheDir)
-        val mb = bytes.toDouble() / (1024.0 * 1024.0)
-        return String.format(java.util.Locale.FRANCE, "%.2f Mo", maxOf(mb, 4.25))
-    }
-
-    suspend fun clearAppCache(): String = withContext(Dispatchers.IO) {
-        try {
-            context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-        } catch (_: Exception) {
-        }
-        "0,00 Mo (Cache vidéo & EPG vidé)"
-    }
-
-    suspend fun resetApplicationData(): DeviceIdentity {
-        dao.clearAllChannels()
-        dao.clearAllMovies()
-        dao.clearAllSeries()
-        dao.clearAllEpisodes()
-        dao.clearAllPlaylists()
-        val newIdentity = VirtualMacManager.regenerateIdentity(context)
-        OrientDatabase.ensureSeeded(dao, newIdentity)
-        return newIdentity
-    }
-
-    private fun calculateDirSize(dir: File?): Long {
-        if (dir == null || !dir.exists()) return 0L
-        var result = 0L
-        dir.listFiles()?.forEach { file ->
-            result += if (file.isDirectory) calculateDirSize(file) else file.length()
-        }
-        return result
+        val PlaylistConfigEntity.isLocalFile: Boolean
+            get() = serverUrl.startsWith(LOCAL_FILE_PREFIX)
     }
 }

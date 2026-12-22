@@ -207,7 +207,7 @@ fun MoviePosterCard(
                             Icon(Icons.Default.Star, contentDescription = null, tint = OrientGold, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "${movie.rating}",
+                                text = if (movie.rating > 0) "${movie.rating}" else "–",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
@@ -256,7 +256,7 @@ fun MoviePosterCard(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${movie.year} • ${movie.durationMinutes} min",
+                    text = if (movie.year > 0) "${movie.year}" else movie.category,
                     style = MaterialTheme.typography.bodySmall,
                     color = OrientTurquoise
                 )
@@ -335,7 +335,7 @@ private fun MovieDetailDialog(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = "${movie.year}",
+                                    text = if (movie.year > 0) "${movie.year}" else "Film",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -343,7 +343,7 @@ private fun MovieDetailDialog(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "★ ${movie.rating} • ${movie.durationMinutes} min • ${movie.genre}",
+                                text = if (movie.rating > 0) "★ ${movie.rating} • ${movie.genre}" else movie.genre,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = OrientTurquoise
                             )
@@ -367,7 +367,7 @@ private fun MovieDetailDialog(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Réalisateur : ${movie.director}  •  Distribution : ${movie.cast}",
+                        text = movie.category,
                         style = MaterialTheme.typography.bodySmall,
                         color = OrientTextSecondary
                     )
@@ -407,7 +407,7 @@ private fun MovieDetailDialog(
                             }
                         } else {
                             OrientGradientButton(
-                                text = "Regarder le Film (UHD)",
+                                text = "Regarder le film",
                                 onClick = onPlayFromStart,
                                 leadingIcon = Icons.Default.PlayArrow,
                                 modifier = Modifier

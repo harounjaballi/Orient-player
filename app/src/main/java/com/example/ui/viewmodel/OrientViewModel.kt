@@ -3,33 +3,47 @@ package com.example.ui.viewmodel
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import androidx.annotation.DrawableRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.R
 import com.example.core.security.DeviceIdentity
 import com.example.core.security.VirtualMacManager
-import com.example.data.local.ActivationLogEntity
-import com.example.data.local.CatchUpProgramEntity
+import com.example.data.local.CatchUpProgram
 import com.example.data.local.DeviceEntity
 import com.example.data.local.DeviceStatus
+import com.example.data.local.EpgProgramEntity
 import com.example.data.local.EpisodeEntity
 import com.example.data.local.LiveChannelEntity
 import com.example.data.local.OrientDatabase
 import com.example.data.local.PlaylistConfigEntity
 import com.example.data.local.PlaylistProtocol
 import com.example.data.local.SeriesEntity
-import com.example.data.local.SubscriptionPlan
 import com.example.data.local.VodMovieEntity
-import com.example.data.remote.SupabaseService
+import com.example.data.local.epgKey
+import com.example.data.remote.RadioService
+import com.example.data.remote.RadioStation
 import com.example.data.repository.OrientRepository
 import com.example.ui.theme.OrientThemeStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class OrientNavTab(val titleFr: String, val titleEn: String, val titleAr: String) {
     HOME_HUB("Accueil", "Home", "الرئيسية"),
@@ -40,7 +54,7 @@ enum class OrientNavTab(val titleFr: String, val titleEn: String, val titleAr: S
     FAVORITES("Favoris", "Favorites", "المفضلة"),
     SEARCH("Recherche", "Search", "البحث"),
     CATCH_UP("Catch Up", "Catch Up", "الإعادة"),
-    ADMIN("Admin Web", "Web Admin", "لوحة التحكم"),
+    PLAYLISTS("Mes playlists", "My playlists", "قوائم التشغيل"),
     SETTINGS("Paramètres", "Settings", "الإعدادات")
 }
 
@@ -64,26 +78,17 @@ data class ActivePlaybackItem(
     val startPositionMs: Long = 0L
 )
 
+/** Élément mis en avant sur l'accueil, tiré du catalogue de l'utilisateur. */
 data class RecommendedMediaItem(
     val id: String,
     val title: String,
     val categoryBadge: String,
-    @DrawableRes val posterRes: Int,
-    val streamUrl: String,
-    val isLive: Boolean,
-    val subtitle: String
+    val posterUrl: String,
+    val movie: VodMovieEntity? = null,
+    val series: SeriesEntity? = null
 )
 
-data class RadioStationItem(
-    val id: Long,
-    val name: String,
-    val genre: String,
-    val frequencyOrBitrate: String,
-    val currentTrack: String,
-    val logoUrl: String,
-    val streamUrl: String
-)
-
+@OptIn(ExperimentalCoroutinesApi::class)
 class OrientViewModel(application: Application) : AndroidViewModel(application) {
     private val context = application.applicationContext
     private val prefs = context.getSharedPreferences("orient_settings_prefs", Context.MODE_PRIVATE)
@@ -159,183 +164,126 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     private val _statusBannerMessage = MutableStateFlow<String?>(null)
     val statusBannerMessage: StateFlow<String?> = _statusBannerMessage.asStateFlow()
 
-    private val _supabaseStatus = MutableStateFlow(
-        if (SupabaseService.isConfigured()) "Serveur connecté (Supabase)" else "Serveur connecté"
-    )
-    val supabaseStatus: StateFlow<String> = _supabaseStatus.asStateFlow()
+    private val _serverStatus = MutableStateFlow("Connexion au serveur…")
+    val serverStatus: StateFlow<String> = _serverStatus.asStateFlow()
 
-    // The 8 exact "Recommandé pour vous" items from the reference UI
-    val recommendedItems: List<RecommendedMediaItem> = listOf(
-        RecommendedMediaItem(
-            id = "casa_de_papel",
-            title = "La Casa de Papel",
-            categoryBadge = "Séries",
-            posterRes = R.drawable.rec_casa_de_papel,
-            streamUrl = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-            isLive = false,
-            subtitle = "Série Originale • Saison 1 Épisode 1 • 4K HDR"
-        ),
-        RecommendedMediaItem(
-            id = "mandalorian",
-            title = "The Mandalorian",
-            categoryBadge = "Séries",
-            posterRes = R.drawable.rec_mandalorian,
-            streamUrl = "https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8",
-            isLive = false,
-            subtitle = "Science-Fiction • Saison 3 • Dolby Vision"
-        ),
-        RecommendedMediaItem(
-            id = "dune",
-            title = "Dune : Deuxième Partie",
-            categoryBadge = "Films",
-            posterRes = R.drawable.rec_dune,
-            streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
-            isLive = false,
-            subtitle = "Film Épique • 2025 • Ultra HD 4K"
-        ),
-        RecommendedMediaItem(
-            id = "ucl",
-            title = "UEFA Champions League",
-            categoryBadge = "Sport",
-            posterRes = R.drawable.rec_champions_league,
-            streamUrl = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-            isLive = true,
-            subtitle = "EN DIRECT • Multiplex Soirée Ligue des Champions UHD"
-        ),
-        RecommendedMediaItem(
-            id = "naruto",
-            title = "Naruto Shippuden",
-            categoryBadge = "Dessins Animés",
-            posterRes = R.drawable.rec_naruto,
-            streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-            isLive = false,
-            subtitle = "Animation & Action • Épisode Spécial HD"
-        ),
-        RecommendedMediaItem(
-            id = "got",
-            title = "Game of Thrones",
-            categoryBadge = "Séries",
-            posterRes = R.drawable.rec_got,
-            streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
-            isLive = false,
-            subtitle = "Fantastique & Drame • Intégrale 4K"
-        ),
-        RecommendedMediaItem(
-            id = "top14",
-            title = "Top 14 Rugby Direct",
-            categoryBadge = "Sport",
-            posterRes = R.drawable.rec_top14,
-            streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4",
-            isLive = true,
-            subtitle = "EN DIRECT • Grand Match du Soir • Orient Sport Arena"
-        ),
-        RecommendedMediaItem(
-            id = "the_voice",
-            title = "The Voice : La Grande Finale",
-            categoryBadge = "Divertissement",
-            posterRes = R.drawable.rec_the_voice,
-            streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
-            isLive = true,
-            subtitle = "EN DIRECT • Prime Time Musical Dolby Audio"
-        )
-    )
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
-    val radioStations: List<RadioStationItem> = listOf(
-        RadioStationItem(
-            id = 1,
-            name = "ORIENT FM LIVE",
-            genre = "Hits & Musique Orientale",
-            frequencyOrBitrate = "104.5 FM • 320 kbps AAC",
-            currentTrack = "Session Live : Nuits de Méditerranée",
-            logoUrl = "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&q=80",
-            streamUrl = "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
-        ),
-        RadioStationItem(
-            id = 2,
-            name = "MONTE CARLO DOUALIYA",
-            genre = "Actualités & Culture",
-            frequencyOrBitrate = "98.8 FM • Direct 24/7",
-            currentTrack = "Journal International & Débats",
-            logoUrl = "https://images.unsplash.com/photo-1590602847861-f357a9332bbc?w=400&q=80",
-            streamUrl = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-        ),
-        RadioStationItem(
-            id = 3,
-            name = "ORIENT SPORT RADIO",
-            genre = "Sport & Multiplex Foot",
-            frequencyOrBitrate = "101.2 FM • Dolby Audio",
-            currentTrack = "Multiplex Ligue des Champions & L1",
-            logoUrl = "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=400&q=80",
-            streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
-        ),
-        RadioStationItem(
-            id = 4,
-            name = "LOUNGE & CHILL ARABIA",
-            genre = "Deep House & Oriental Chill",
-            frequencyOrBitrate = "HD Lossless • 24/7",
-            currentTrack = "Sunset Rooftop Mix",
-            logoUrl = "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=400&q=80",
-            streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4"
-        ),
-        RadioStationItem(
-            id = 5,
-            name = "ANDALOUSE CLASSIQUE",
-            genre = "Musique Classique & Patrimoine",
-            frequencyOrBitrate = "92.4 FM • Hi-Fi",
-            currentTrack = "Orchestre Symphonique d'Orient",
-            logoUrl = "https://images.unsplash.com/photo-1512632578888-169bbbc64f33?w=400&q=80",
-            streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"
-        ),
-        RadioStationItem(
-            id = 6,
-            name = "URBAN BEATS & RAP FM",
-            genre = "Urban, Hip-Hop & R&B",
-            frequencyOrBitrate = "107.7 FM • 320 kbps",
-            currentTrack = "Top 40 Urban Non-Stop",
-            logoUrl = "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=400&q=80",
-            streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4"
-        )
-    )
+    private val _radioStations = MutableStateFlow<List<RadioStation>>(emptyList())
+    val radioStations: StateFlow<List<RadioStation>> = _radioStations.asStateFlow()
 
-    val devices: StateFlow<List<DeviceEntity>> = repository.allDevices
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _radiosMessage = MutableStateFlow("Chargement des radios…")
+    val radiosMessage: StateFlow<String> = _radiosMessage.asStateFlow()
+
+    private val _episodesMessage = MutableStateFlow("")
+    val episodesMessage: StateFlow<String> = _episodesMessage.asStateFlow()
+
+    private val _catchUpChannel = MutableStateFlow<LiveChannelEntity?>(null)
+    val catchUpChannel: StateFlow<LiveChannelEntity?> = _catchUpChannel.asStateFlow()
+
+    private val _catchUpPrograms = MutableStateFlow<List<CatchUpProgram>>(emptyList())
+    val catchUpPrograms: StateFlow<List<CatchUpProgram>> = _catchUpPrograms.asStateFlow()
+
+    private val _catchUpMessage = MutableStateFlow("")
+    val catchUpMessage: StateFlow<String> = _catchUpMessage.asStateFlow()
+
+    private val clock: Flow<Long> = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(CLOCK_INTERVAL_MS)
+        }
+    }
+
+    val device: StateFlow<DeviceEntity?> = repository.observeDevice(_deviceIdentity.value.virtualMac)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Statut réel de l'appareil : un abonnement échu est refusé même sans connexion au serveur. */
+    val deviceStatus: StateFlow<String> = combine(device, clock) { current, now ->
+        when {
+            current == null -> DeviceStatus.PENDING.name
+            current.status == DeviceStatus.ACTIVE.name && current.expirationDateMillis in 1 until now -> DeviceStatus.EXPIRED.name
+            else -> current.status
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, DeviceStatus.PENDING.name)
 
     val playlists: StateFlow<List<PlaylistConfigEntity>> = repository.allPlaylists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val channels: StateFlow<List<LiveChannelEntity>> = repository.allChannels
+    private val hideAdult: Flow<Boolean> = combine(_parentalEnabled, _isAdultUnlockedSession) { enabled, unlocked ->
+        enabled && !unlocked
+    }.distinctUntilChanged()
+
+    private val epgByChannel: Flow<Map<String, List<EpgProgramEntity>>> = clock.flatMapLatest { now ->
+        repository.observeEpg(now, now + EPG_WINDOW_MS).map { programs -> programs.groupBy { it.epgKey } }
+    }
+
+    /** Toutes les chaînes, avec leur programme en cours. Les chaînes adultes y sont marquées, pas retirées. */
+    val channels: StateFlow<List<LiveChannelEntity>> = combine(repository.allChannels, epgByChannel) { list, epg ->
+        val now = System.currentTimeMillis()
+        if (epg.isEmpty()) list else list.map { it.withPrograms(epg[it.epgKey], now) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Chaînes affichables sans code parental (recherche, favoris, zapping, replay). */
+    val visibleChannels: StateFlow<List<LiveChannelEntity>> = combine(channels, hideAdult) { list, hide ->
+        if (hide) list.filterNot { it.isAdult } else list
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val movies: StateFlow<List<VodMovieEntity>> = combine(repository.allMovies, hideAdult) { list, hide ->
+        if (hide) list.filterNot { it.isAdult } else list
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val seriesList: StateFlow<List<SeriesEntity>> = combine(repository.allSeries, hideAdult) { list, hide ->
+        if (hide) list.filterNot { it.isAdult } else list
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Épisodes de la série dont la fiche est ouverte. */
+    val selectedEpisodes: StateFlow<List<EpisodeEntity>> = _selectedSeriesDetail
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repository.observeEpisodes(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val movies: StateFlow<List<VodMovieEntity>> = repository.allMovies
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val recommendedItems: StateFlow<List<RecommendedMediaItem>> = combine(movies, seriesList) { movieList, series ->
+        val inProgress = movieList.filter { it.resumePositionMs > 0L }.sortedByDescending { it.lastWatchedMillis }.take(4)
+        val recentMovies = movieList.asReversed().asSequence()
+            .filter { it.posterUrl.isNotEmpty() && it.resumePositionMs == 0L }.take(6).toList()
+        val recentSeries = series.asReversed().asSequence().filter { it.posterUrl.isNotEmpty() }.take(6).toList()
+        inProgress.map { it.toRecommendation("Reprendre") } +
+            recentMovies.map { it.toRecommendation("Film") } +
+            recentSeries.map { RecommendedMediaItem("s${it.id}", it.title, "Série", it.posterUrl, series = it) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val seriesList: StateFlow<List<SeriesEntity>> = repository.allSeries
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val allEpisodes: StateFlow<List<EpisodeEntity>> = repository.allEpisodes
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val catchUpPrograms: StateFlow<List<CatchUpProgramEntity>> = repository.catchUpPrograms
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val activationLogs: StateFlow<List<ActivationLogEntity>> = repository.activationLogs
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private var catchUpJob: Job? = null
 
     init {
         viewModelScope.launch {
-            val result = repository.initializeAndSync(_deviceIdentity.value)
-            _supabaseStatus.value = if (result.isCloudConnected) "Serveur connecté (Supabase)" else "Serveur connecté"
-            _cacheSizeLabel.value = repository.getCacheSizeFormatted()
-        }
-        viewModelScope.launch {
-            repository.allChannels.collect { list ->
-                if (_selectedChannel.value == null && list.isNotEmpty()) {
-                    _selectedChannel.value = list.first()
-                } else if (_selectedChannel.value != null) {
-                    val updated = list.find { it.id == _selectedChannel.value?.id }
-                    if (updated != null) _selectedChannel.value = updated
-                }
+            while (true) {
+                sync(forceRefresh = false)
+                delay(SYNC_INTERVAL_MS)
             }
+        }
+        viewModelScope.launch { _cacheSizeLabel.value = repository.getCacheSizeFormatted() }
+        viewModelScope.launch {
+            visibleChannels.collect { list ->
+                val current = _selectedChannel.value
+                _selectedChannel.value = list.find { it.id == current?.id } ?: list.firstOrNull()
+            }
+        }
+    }
+
+    private suspend fun sync(forceRefresh: Boolean): List<String> {
+        _isRefreshing.value = true
+        return try {
+            _serverStatus.value = repository.syncWithServer(_deviceIdentity.value)
+            val maxAge = when {
+                forceRefresh -> 0L
+                _autoUpdatePlaylist.value -> PLAYLIST_MAX_AGE_MS
+                else -> NEVER_UPDATED_ONLY
+            }
+            if (repository.isDeviceActive(_deviceIdentity.value.virtualMac)) repository.refreshPlaylists(maxAge) else emptyList()
+        } finally {
+            _isRefreshing.value = false
         }
     }
 
@@ -360,20 +308,30 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         _currentTab.value = targetTab
     }
 
-    fun playRecommendedItem(item: RecommendedMediaItem) {
-        _fullscreenPlayback.value = ActivePlaybackItem(
-            title = item.title,
-            subtitle = item.subtitle,
-            streamUrl = item.streamUrl,
-            logoOrPosterUrl = "",
-            isLiveChannel = item.isLive
-        )
+    fun openRecommendedItem(item: RecommendedMediaItem) {
+        if (item.movie != null) {
+            _currentTab.value = OrientNavTab.MOVIES
+            openMovieDetail(item.movie)
+        } else if (item.series != null) {
+            _currentTab.value = OrientNavTab.SERIES
+            openSeriesDetail(item.series)
+        }
     }
 
-    fun playRadioStation(station: RadioStationItem) {
+    fun loadRadios() {
+        if (_radioStations.value.isNotEmpty()) return
+        viewModelScope.launch {
+            _radiosMessage.value = "Chargement des radios…"
+            val localCountry = Locale.getDefault().country.takeIf { it.length == 2 }
+            _radioStations.value = RadioService.fetchStations(listOfNotNull("TN", localCountry, "FR"))
+            if (_radioStations.value.isEmpty()) _radiosMessage.value = "Radios indisponibles. Vérifiez la connexion Internet."
+        }
+    }
+
+    fun playRadioStation(station: RadioStation) {
         _fullscreenPlayback.value = ActivePlaybackItem(
-            title = "RADIO LIVE • ${station.name}",
-            subtitle = "${station.frequencyOrBitrate} • ${station.currentTrack}",
+            title = station.name,
+            subtitle = listOf(station.country, station.genre).filter { it.isNotEmpty() }.joinToString(" • "),
             streamUrl = station.streamUrl,
             logoOrPosterUrl = station.logoUrl,
             isLiveChannel = true
@@ -417,11 +375,12 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         _selectedChannel.value = channel
         viewModelScope.launch {
             repository.markChannelWatched(channel.id)
+            repository.loadEpg(channel)
         }
         if (openFullscreen) {
             _fullscreenPlayback.value = ActivePlaybackItem(
                 title = "${channel.channelNumber}. ${channel.name}",
-                subtitle = "EN DIRECT • ${channel.currentProgramTitle} (${channel.currentProgramStart} - ${channel.currentProgramEnd})",
+                subtitle = channel.liveSubtitle(),
                 streamUrl = channel.streamUrl,
                 logoOrPosterUrl = channel.logoUrl,
                 isLiveChannel = true,
@@ -431,7 +390,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun zapChannel(delta: Int) {
-        val currentList = channels.value.filter { !it.isAdult || !_parentalEnabled.value || _isAdultUnlockedSession.value }
+        val currentList = visibleChannels.value
         if (currentList.isEmpty()) return
         val currentId = _selectedChannel.value?.id ?: currentList.first().id
         val currentIndex = currentList.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
@@ -440,11 +399,12 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         _selectedChannel.value = target
         viewModelScope.launch {
             repository.markChannelWatched(target.id)
+            repository.loadEpg(target)
         }
         if (_fullscreenPlayback.value?.isLiveChannel == true) {
             _fullscreenPlayback.value = ActivePlaybackItem(
                 title = "${target.channelNumber}. ${target.name}",
-                subtitle = "EN DIRECT • ${target.currentProgramTitle} (${target.currentProgramStart} - ${target.currentProgramEnd})",
+                subtitle = target.liveSubtitle(),
                 streamUrl = target.streamUrl,
                 logoOrPosterUrl = target.logoUrl,
                 isLiveChannel = true,
@@ -468,7 +428,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         val startPos = if (resume && movie.resumePositionMs > 5_000L) movie.resumePositionMs else 0L
         _fullscreenPlayback.value = ActivePlaybackItem(
             title = movie.title,
-            subtitle = "${movie.year} • ${movie.genre} • ★ ${movie.rating}",
+            subtitle = listOfNotNull(movie.year.takeIf { it > 0 }?.toString(), movie.genre).joinToString(" • "),
             streamUrl = movie.streamUrl,
             logoOrPosterUrl = movie.posterUrl,
             isLiveChannel = false,
@@ -489,19 +449,21 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     // --- SERIES & AUTO-NEXT EPISODE PLAYBACK ---
     fun openSeriesDetail(series: SeriesEntity?) {
         _selectedSeriesDetail.value = series
+        if (series == null) return
+        viewModelScope.launch {
+            _episodesMessage.value = "Chargement des épisodes…"
+            _episodesMessage.value = repository.loadEpisodes(series).orEmpty()
+        }
     }
 
     fun playEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
-        val seriesEpisodes = allEpisodes.value
-            .filter { it.seriesId == series.id }
-            .sortedWith(compareBy<EpisodeEntity> { it.seasonNumber }.thenBy { it.episodeNumber })
+        viewModelScope.launch { startEpisode(series, episode, resume) }
+    }
 
-        val currentIdx = seriesEpisodes.indexOfFirst { it.id == episode.id }
-        val nextEp = if (currentIdx != -1 && currentIdx + 1 < seriesEpisodes.size) {
-            seriesEpisodes[currentIdx + 1]
-        } else {
-            null
-        }
+    private suspend fun startEpisode(series: SeriesEntity, episode: EpisodeEntity, resume: Boolean) {
+        val seriesEpisodes = repository.getEpisodes(series.id)
+        val currentIndex = seriesEpisodes.indexOfFirst { it.id == episode.id }
+        val nextEp = if (currentIndex == -1) null else seriesEpisodes.getOrNull(currentIndex + 1)
 
         val startPos = if (resume && episode.resumePositionMs > 5_000L) episode.resumePositionMs else 0L
         _fullscreenPlayback.value = ActivePlaybackItem(
@@ -527,7 +489,23 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- CATCH-UP PLAYBACK ---
-    fun playCatchUpProgram(program: CatchUpProgramEntity) {
+    fun selectCatchUpChannel(channel: LiveChannelEntity) {
+        _catchUpChannel.value = channel
+        _catchUpPrograms.value = emptyList()
+        _catchUpMessage.value = "Chargement des replays…"
+        catchUpJob?.cancel()
+        catchUpJob = viewModelScope.launch {
+            repository.loadCatchUp(channel).fold(
+                onSuccess = {
+                    _catchUpPrograms.value = it
+                    _catchUpMessage.value = if (it.isEmpty()) "Aucun replay disponible sur cette chaîne" else ""
+                },
+                onFailure = { _catchUpMessage.value = "Replays indisponibles : ${it.localizedMessage}" }
+            )
+        }
+    }
+
+    fun playCatchUpProgram(program: CatchUpProgram) {
         _fullscreenPlayback.value = ActivePlaybackItem(
             title = "REPLAY • ${program.title}",
             subtitle = "${program.channelName} • ${program.dayLabel} (${program.timeSlot})",
@@ -559,87 +537,38 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         playEpisode(series, nextEp, resume = false)
     }
 
-    // --- ADMIN & PLAYLIST ACTIONS ---
-    fun syncWithBackendNow() {
+    // --- PLAYLISTS ---
+    fun syncNow() {
+        if (_isRefreshing.value) return
         viewModelScope.launch {
-            val result = repository.initializeAndSync(_deviceIdentity.value)
-            _supabaseStatus.value = if (result.isCloudConnected) "Serveur connecté (Supabase)" else "Serveur connecté"
-            _statusBannerMessage.value = "Synchronisation Backend : ${result.statusMessage}"
+            _statusBannerMessage.value = "Mise à jour en cours…"
+            val messages = sync(forceRefresh = true)
+            _statusBannerMessage.value = (listOf(_serverStatus.value) + messages).joinToString("\n")
         }
     }
 
-    fun adminSaveDevice(
-        virtualMac: String,
-        clientName: String,
-        deviceModel: String,
-        deviceType: String,
-        plan: SubscriptionPlan,
-        status: DeviceStatus
-    ) {
+    fun addPlaylist(name: String, protocol: PlaylistProtocol, serverUrl: String, username: String, password: String, stalkerMac: String) {
         viewModelScope.launch {
-            repository.addOrUpdateDeviceFromAdmin(
-                virtualMac = virtualMac,
-                clientName = clientName,
-                deviceModel = deviceModel,
-                deviceType = deviceType,
-                plan = plan,
-                status = status
-            )
-            _statusBannerMessage.value = "Appareil $virtualMac enregistré et synchronisé (${plan.label})"
+            _statusBannerMessage.value = "Ajout de la playlist en cours…"
+            _statusBannerMessage.value =
+                repository.addPlaylist(_deviceIdentity.value, name, protocol, serverUrl, username, password, stalkerMac)
         }
     }
 
-    fun adminChangeDeviceStatus(device: DeviceEntity, newStatus: DeviceStatus) {
+    fun importM3uFile(uri: Uri) {
         viewModelScope.launch {
-            repository.changeDeviceStatus(device, newStatus)
-            _statusBannerMessage.value = "Appareil ${device.virtualMac} → ${newStatus.label}"
-        }
-    }
-
-    fun adminRenewSubscription(device: DeviceEntity, plan: SubscriptionPlan) {
-        viewModelScope.launch {
-            repository.renewDeviceSubscription(device, plan)
-            _statusBannerMessage.value = "Abonnement ${plan.label} activé pour ${device.virtualMac}"
-        }
-    }
-
-    fun addPlaylistConfig(
-        deviceMac: String,
-        name: String,
-        protocol: PlaylistProtocol,
-        serverUrl: String,
-        username: String = "",
-        password: String = "",
-        stalkerMac: String = "",
-        autoUpdate: Boolean = true
-    ) {
-        viewModelScope.launch {
-            _statusBannerMessage.value = "Synchronisation de la playlist ${protocol.label} en cours…"
-            val msg = repository.addAndSyncPlaylist(
-                deviceMac = deviceMac,
-                name = name,
-                protocol = protocol,
-                serverUrl = serverUrl,
-                username = username,
-                password = password,
-                stalkerMac = stalkerMac,
-                autoUpdate = autoUpdate
-            )
-            _statusBannerMessage.value = msg
-        }
-    }
-
-    fun importM3uFile(uri: Uri, name: String) {
-        viewModelScope.launch {
-            val msg = repository.importLocalM3uUri(_deviceIdentity.value.virtualMac, uri, name)
-            _statusBannerMessage.value = msg
+            _statusBannerMessage.value = "Import du fichier en cours…"
+            _statusBannerMessage.value = repository.importLocalM3u(_deviceIdentity.value, uri, "")
         }
     }
 
     fun deletePlaylist(playlist: PlaylistConfigEntity) {
         viewModelScope.launch {
-            repository.deletePlaylist(playlist)
-            _statusBannerMessage.value = "Playlist « ${playlist.name} » supprimée"
+            _statusBannerMessage.value = if (repository.deletePlaylist(_deviceIdentity.value, playlist)) {
+                "Playlist « ${playlist.name} » supprimée"
+            } else {
+                "Suppression impossible : serveur injoignable. Réessayez plus tard."
+            }
         }
     }
 
@@ -669,15 +598,24 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         return match
     }
 
-    fun updateParentalControl(enabled: Boolean, newPin: String) {
-        _parentalEnabled.value = enabled
-        if (newPin.length == 4 && newPin.all { it.isDigit() }) {
+    /** Toute modification exige le code actuel. [newPin] vide : le code ne change pas. */
+    fun updateParentalControl(enabled: Boolean, currentPin: String, newPin: String) {
+        if (currentPin != _parentalPin.value) {
+            _statusBannerMessage.value = "Code PIN actuel incorrect"
+            return
+        }
+        if (newPin.isNotEmpty()) {
+            if (newPin.length != 4 || !newPin.all { it.isDigit() }) {
+                _statusBannerMessage.value = "Le nouveau code PIN doit contenir 4 chiffres"
+                return
+            }
             _parentalPin.value = newPin
             prefs.edit().putString("parental_pin", newPin).apply()
         }
+        _parentalEnabled.value = enabled
         prefs.edit().putBoolean("parental_enabled", enabled).apply()
         if (enabled) _isAdultUnlockedSession.value = false
-        _statusBannerMessage.value = "Paramètres du contrôle parental mis à jour"
+        _statusBannerMessage.value = "Contrôle parental mis à jour"
     }
 
     fun clearCache() {
@@ -689,10 +627,42 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
 
     fun resetEntireApplication() {
         viewModelScope.launch {
-            val newId = repository.resetApplicationData()
-            _deviceIdentity.value = newId
+            repository.resetContent()
             _isAdultUnlockedSession.value = false
-            _statusBannerMessage.value = "Application réinitialisée • Nouvelle MAC virtuelle : ${newId.virtualMac}"
+            _statusBannerMessage.value = "Contenu réinitialisé"
+            sync(forceRefresh = false)
         }
+    }
+
+    private fun VodMovieEntity.toRecommendation(badge: String) =
+        RecommendedMediaItem("m$id", title, badge, posterUrl, movie = this)
+
+    private fun LiveChannelEntity.liveSubtitle() =
+        if (currentProgramTitle.isEmpty()) "EN DIRECT • $category"
+        else "EN DIRECT • $currentProgramTitle ($currentProgramStart - $currentProgramEnd)"
+
+    private fun LiveChannelEntity.withPrograms(programs: List<EpgProgramEntity>?, now: Long): LiveChannelEntity {
+        if (programs == null) return this
+        val current = programs.find { now in it.startMillis until it.endMillis }
+        val next = programs.find { it.startMillis > now }
+        if (current == null && next == null) return this
+        val hour = SimpleDateFormat("HH:mm", Locale.FRANCE)
+        return copy(
+            currentProgramTitle = current?.title.orEmpty(),
+            currentProgramDesc = current?.description.orEmpty(),
+            currentProgramStart = current?.let { hour.format(Date(it.startMillis)) }.orEmpty(),
+            currentProgramEnd = current?.let { hour.format(Date(it.endMillis)) }.orEmpty(),
+            currentProgramProgress = current?.let { (now - it.startMillis).toFloat() / (it.endMillis - it.startMillis) } ?: 0f,
+            nextProgramTitle = next?.title.orEmpty(),
+            nextProgramTime = next?.let { hour.format(Date(it.startMillis)) }.orEmpty()
+        )
+    }
+
+    private companion object {
+        const val CLOCK_INTERVAL_MS = 2 * 60_000L
+        const val SYNC_INTERVAL_MS = 15 * 60_000L
+        const val EPG_WINDOW_MS = 5 * 3_600_000L
+        const val PLAYLIST_MAX_AGE_MS = 24 * 3_600_000L
+        const val NEVER_UPDATED_ONLY = Long.MAX_VALUE / 2
     }
 }

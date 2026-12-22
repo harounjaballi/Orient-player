@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.core.security.DeviceIdentity
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -66,18 +67,18 @@ fun SettingsScreen(
     currentTheme: OrientThemeStyle,
     autoUpdatePlaylist: Boolean,
     parentalEnabled: Boolean,
-    parentalPin: String,
     cacheSizeLabel: String,
-    supabaseStatus: String,
+    serverStatus: String,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectTheme: (OrientThemeStyle) -> Unit,
     onToggleAutoUpdate: (Boolean) -> Unit,
-    onUpdateParental: (Boolean, String) -> Unit,
+    onUpdateParental: (enabled: Boolean, currentPin: String, newPin: String) -> Unit,
     onRefreshPlaylists: () -> Unit,
     onClearCache: () -> Unit,
     onResetApp: () -> Unit
 ) {
-    var newPinInput by remember(parentalPin) { mutableStateOf(parentalPin) }
+    var currentPinInput by remember { mutableStateOf("") }
+    var newPinInput by remember { mutableStateOf("") }
     var showResetConfirm by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -229,7 +230,7 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Verrouille les catégories adultes et sensibles par code PIN à 4 chiffres",
+                                    text = "Verrouille les contenus adultes. Saisissez le code actuel (0000 par défaut) avant toute modification.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = OrientTextSecondary
                                 )
@@ -237,7 +238,10 @@ fun SettingsScreen(
                         }
                         Switch(
                             checked = parentalEnabled,
-                            onCheckedChange = { onUpdateParental(it, newPinInput) }
+                            onCheckedChange = {
+                                onUpdateParental(it, currentPinInput, "")
+                                currentPinInput = ""
+                            }
                         )
                     }
 
@@ -247,15 +251,15 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedTextField(
-                            value = newPinInput,
-                            onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) newPinInput = it },
-                            label = { Text("Code PIN à 4 chiffres") },
-                            singleLine = true,
-                            modifier = Modifier.width(200.dp)
-                        )
+                        PinField(currentPinInput, "Code PIN actuel") { currentPinInput = it }
+                        PinField(newPinInput, "Nouveau code") { newPinInput = it }
                         Button(
-                            onClick = { onUpdateParental(parentalEnabled, newPinInput) },
+                            onClick = {
+                                onUpdateParental(parentalEnabled, currentPinInput, newPinInput)
+                                currentPinInput = ""
+                                newPinInput = ""
+                            },
+                            enabled = currentPinInput.length == 4 && newPinInput.length == 4,
                             colors = ButtonDefaults.buttonColors(containerColor = OrientElectricBlue)
                         ) {
                             Text("Enregistrer PIN")
@@ -312,7 +316,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.RestartAlt, contentDescription = null, tint = OrientCoralRed)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Réinitialiser l'application & Régénérer la MAC virtuelle", color = OrientCoralRed)
+                        Text("Effacer les playlists et le contenu", color = OrientCoralRed)
                     }
                 }
             }
@@ -355,18 +359,12 @@ fun SettingsScreen(
                         color = Color.White
                     )
                     Text(
-                        text = "ID d'Installation : ${identity.installationId}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = OrientTextSecondary
-                    )
-                    Text(
                         text = "Plateforme : ${identity.deviceType} (${identity.deviceModel}) • Moteur : AndroidX Media3 1.5.1",
                         style = MaterialTheme.typography.bodySmall,
                         color = OrientTextSecondary
                     )
                     Text(
-                        text = "Backend : $supabaseStatus",
+                        text = "Backend : $serverStatus",
                         style = MaterialTheme.typography.bodySmall,
                         color = OrientTurquoise
                     )
@@ -380,7 +378,7 @@ fun SettingsScreen(
             onDismissRequest = { showResetConfirm = false },
             title = { Text("Réinitialiser ORIENT PLAYER ?") },
             text = {
-                Text("Cette action réinitialisera les playlists locales, générera une nouvelle adresse MAC virtuelle et restaurera la configuration d'usine.")
+                Text("Les chaînes, films, favoris et playlists de cet appareil seront effacés. L'adresse MAC et l'abonnement sont conservés, et les playlists enregistrées sur le serveur seront récupérées de nouveau.")
             },
             confirmButton = {
                 Button(
@@ -400,4 +398,16 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun PinField(value: String, label: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) onChange(it) },
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.width(170.dp)
+    )
 }

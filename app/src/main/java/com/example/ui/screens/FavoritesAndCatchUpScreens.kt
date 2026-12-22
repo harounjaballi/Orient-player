@@ -50,7 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.example.data.local.CatchUpProgramEntity
+import com.example.data.local.CatchUpProgram
 import com.example.data.local.LiveChannelEntity
 import com.example.data.local.SeriesEntity
 import com.example.data.local.VodMovieEntity
@@ -219,12 +219,17 @@ fun FavoritesScreen(
 
 @Composable
 fun CatchUpScreen(
-    programs: List<CatchUpProgramEntity>,
+    channels: List<LiveChannelEntity>,
+    selectedChannel: LiveChannelEntity?,
+    message: String,
+    onSelectChannel: (LiveChannelEntity) -> Unit,
+    programs: List<CatchUpProgram>,
     searchQuery: String,
-    onPlayCatchUp: (CatchUpProgramEntity) -> Unit
+    onPlayCatchUp: (CatchUpProgram) -> Unit
 ) {
-    val dayFilters = listOf("Tous les jours", "Aujourd'hui", "Hier", "Il y a 2 jours")
-    var selectedDay by remember { mutableStateOf("Tous les jours") }
+    val replayChannels = remember(channels) { channels.filter { it.hasCatchUp } }
+    val dayFilters = remember(programs) { listOf("Tous les jours") + programs.map { it.dayLabel }.distinct() }
+    var selectedDay by remember(selectedChannel?.id) { mutableStateOf("Tous les jours") }
 
     val filtered = remember(programs, selectedDay, searchQuery) {
         val byDay = if (selectedDay == "Tous les jours") {
@@ -248,6 +253,31 @@ fun CatchUpScreen(
             .fillMaxSize()
             .testTag("catchup_screen")
     ) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(replayChannels, key = { it.id }) { channel ->
+                FilterChip(
+                    selected = selectedChannel?.id == channel.id,
+                    onClick = { onSelectChannel(channel) },
+                    label = { Text(channel.name) }
+                )
+            }
+        }
+        val info = when {
+            replayChannels.isEmpty() -> "Aucune de vos chaînes ne propose de replay."
+            selectedChannel == null -> "Choisissez une chaîne pour voir ses émissions en replay."
+            else -> message
+        }
+        if (info.isNotEmpty()) {
+            Text(
+                text = info,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OrientTextSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
