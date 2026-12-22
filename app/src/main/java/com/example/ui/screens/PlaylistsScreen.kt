@@ -101,7 +101,7 @@ fun PlaylistsScreen(
                 }
             }
         }
-        if (clientSiteUrl.isNotBlank()) {
+        if (clientSiteUrl.startsWith("https://")) {
             item {
                 Text(
                     text = "Plus simple au clavier : ajoutez vos playlists depuis $clientSiteUrl avec votre adresse MAC et votre clé appareil.",
