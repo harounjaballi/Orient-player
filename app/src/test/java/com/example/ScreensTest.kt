@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import com.example.ui.viewmodel.OrientNavTab
 import com.example.ui.viewmodel.OrientViewModel
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,10 +33,12 @@ class ScreensTest {
     @Test
     fun tousLesEcransSOuvrent() {
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
-        rule.waitUntil(20_000) {
+        val limit = System.currentTimeMillis() + 20_000
+        while (viewModel.deviceStatus.value != "ACTIVE" && System.currentTimeMillis() < limit) {
             shadowOf(Looper.getMainLooper()).idle()
-            viewModel.deviceStatus.value == "ACTIVE"
+            Thread.sleep(50)
         }
+        assertEquals("${viewModel.serverStatus.value} / ${viewModel.device.value}", "ACTIVE", viewModel.deviceStatus.value)
         for (tab in OrientNavTab.entries) {
             rule.runOnUiThread { viewModel.selectTab(tab) }
             rule.waitForIdle()
