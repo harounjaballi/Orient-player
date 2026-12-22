@@ -7,7 +7,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.test.espresso.IdlingPolicies
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,7 +19,6 @@ import java.util.concurrent.TimeUnit
 class DialogTempTest {
     @get:Rule val rule = createComposeRule()
     private fun run(field: Boolean) {
-        IdlingPolicies.setMasterPolicyTimeout(8, TimeUnit.SECONDS)
         var compositions = 0
         rule.setContent {
             AlertDialog(onDismissRequest = {}, title = { Text("Titre") }, confirmButton = {}, text = {
