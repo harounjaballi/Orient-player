@@ -2,7 +2,7 @@ name: Compiler l'APK
 
 on:
   push:
-    branches: [main, application-complete]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -12,6 +12,7 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}

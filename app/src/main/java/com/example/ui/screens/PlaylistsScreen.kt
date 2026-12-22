@@ -196,7 +196,7 @@ private fun PlaylistCard(playlist: PlaylistConfigEntity, onDelete: () -> Unit) {
 }
 
 @Composable
-internal fun AddPlaylistDialog(
+private fun AddPlaylistDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, PlaylistProtocol, String, String, String, String) -> Unit
 ) {

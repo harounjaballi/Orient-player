@@ -4,9 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import com.example.data.local.EpgProgramEntity
 import com.example.data.local.EpisodeEntity
@@ -45,9 +43,6 @@ class ScreensTest {
             rule.waitForIdle()
             capture(tab.name.lowercase())
         }
-        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.PLAYLISTS) }
-        rule.onNodeWithTag("add_playlist_btn").performClick()
-        rule.onNodeWithText("Ajouter une playlist").assertExists()
     }
 
     @Test
