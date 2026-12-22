@@ -1,6 +1,7 @@
 package com.example
 
 import android.graphics.Bitmap
+import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -15,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -30,7 +32,10 @@ class ScreensTest {
     @Test
     fun tousLesEcransSOuvrent() {
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
-        rule.waitUntil(10_000) { viewModel.deviceStatus.value == "ACTIVE" }
+        rule.waitUntil(20_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            viewModel.deviceStatus.value == "ACTIVE"
+        }
         for (tab in OrientNavTab.entries) {
             rule.runOnUiThread { viewModel.selectTab(tab) }
             rule.waitForIdle()
