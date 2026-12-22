@@ -1,13 +1,15 @@
 package com.example.data.remote
 
+import android.util.JsonReader
+import android.util.JsonToken
 import com.example.data.local.LiveChannelEntity
 import com.example.data.local.VodMovieEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
 import org.json.JSONObject
+import java.io.Reader
 import java.util.concurrent.TimeUnit
 
 data class ParsedPlaylistData(
@@ -26,14 +28,15 @@ object IptvProtocolService {
         .build()
 
     /**
-     * Parses raw M3U / M3U8 content (either downloaded from URL or imported from a local file).
+     * Parses M3U / M3U8 content line by line (downloaded from URL or imported from a local file),
+     * without any limit on the number of channels or movies.
      */
     fun parseM3uContent(
-        rawM3u: String,
+        rawLines: Sequence<String>,
         playlistId: Long,
         startingChannelNumber: Int = 100
     ): ParsedPlaylistData {
-        val lines = rawM3u.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val lines = rawLines.map { it.trim() }.filter { it.isNotEmpty() }
         val channels = mutableListOf<LiveChannelEntity>()
         val movies = mutableListOf<VodMovieEntity>()
         var seriesCount = 0
@@ -45,6 +48,8 @@ object IptvProtocolService {
         var currentCatchUp = false
         var currentCatchUpDays = 0
         var channelNum = startingChannelNumber
+
+        val episodePattern = Regex("s\\d{1,2}\\s*e\\d{1,2}", RegexOption.IGNORE_CASE)
 
         for (line in lines) {
             if (line.startsWith("#EXTINF:", ignoreCase = true)) {
@@ -61,7 +66,7 @@ object IptvProtocolService {
             } else if (!line.startsWith("#") && (line.startsWith("http://") || line.startsWith("https://") || line.startsWith("rtmp://"))) {
                 val lowerUrl = line.lowercase()
                 val lowerGroup = currentGroup.lowercase()
-                val isSeries = Regex("s\\d{1,2}\\s*e\\d{1,2}", RegexOption.IGNORE_CASE).containsMatchIn(currentName) ||
+                val isSeries = episodePattern.containsMatchIn(currentName) ||
                     lowerGroup.contains("serie") || lowerGroup.contains("série")
                 val isMovie = (!isSeries) && (
                     lowerUrl.endsWith(".mp4") || lowerUrl.endsWith(".mkv") ||
@@ -70,7 +75,7 @@ object IptvProtocolService {
 
                 if (isSeries) {
                     seriesCount++
-                } else if (isMovie && movies.size < 250) {
+                } else if (isMovie) {
                     movies.add(
                         VodMovieEntity(
                             playlistId = playlistId,
@@ -88,7 +93,7 @@ object IptvProtocolService {
                             description = "Film importé depuis la playlist M3U ($currentGroup)."
                         )
                     )
-                } else if (channels.size < 500) {
+                } else {
                     val format = when {
                         lowerUrl.contains(".m3u8") -> "HLS"
                         lowerUrl.contains(".ts") -> "MPEG-TS"
@@ -141,11 +146,21 @@ object IptvProtocolService {
                     if (!response.isSuccessful) {
                         return@withContext Result.failure(Exception("Erreur HTTP ${response.code} lors du téléchargement M3U"))
                     }
-                    val body = response.body?.string() ?: ""
-                    if (!body.contains("#EXTM3U", ignoreCase = true) && !body.contains("#EXTINF", ignoreCase = true)) {
+                    var hasM3uHeader = false
+                    val lines = response.body?.charStream()?.buffered()?.lineSequence() ?: emptySequence()
+                    val parsed = parseM3uContent(
+                        lines.onEach { line ->
+                            if (!hasM3uHeader &&
+                                (line.contains("#EXTM3U", ignoreCase = true) || line.contains("#EXTINF", ignoreCase = true))
+                            ) {
+                                hasM3uHeader = true
+                            }
+                        },
+                        playlistId
+                    )
+                    if (!hasM3uHeader) {
                         return@withContext Result.failure(Exception("Le fichier distant ne contient pas d'en-tête M3U valide"))
                     }
-                    val parsed = parseM3uContent(body, playlistId)
                     Result.success(parsed)
                 }
             } catch (e: Exception) {
@@ -191,29 +206,27 @@ object IptvProtocolService {
 
             httpClient.newCall(liveReq).execute().use { liveResp ->
                 if (liveResp.isSuccessful) {
-                    val arr = JSONArray(liveResp.body?.string() ?: "[]")
-                    val limit = minOf(arr.length(), 300)
-                    for (i in 0 until limit) {
-                        val obj = arr.getJSONObject(i)
-                        val streamId = obj.optInt("stream_id", i + 1)
-                        val name = obj.optString("name", "Chaîne #$streamId")
-                        val icon = obj.optString("stream_icon").ifBlank {
+                    val reader = liveResp.body?.charStream() ?: "[]".reader()
+                    forEachJsonObject(reader) { i, obj ->
+                        val streamId = obj["stream_id"]?.toIntOrNull() ?: (i + 1)
+                        val name = obj["name"] ?: "Chaîne #$streamId"
+                        val icon = obj["stream_icon"].orEmpty().ifBlank {
                             "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=300&q=80"
                         }
-                        val tvArchive = obj.optInt("tv_archive", 0) == 1
-                        val archiveDuration = obj.optInt("tv_archive_duration", 0)
+                        val tvArchive = obj["tv_archive"] == "1"
+                        val archiveDuration = obj["tv_archive_duration"]?.toIntOrNull() ?: 0
                         val streamUrl = "$baseUrl/live/$username/$password/$streamId.m3u8"
 
                         channels.add(
                             LiveChannelEntity(
                                 playlistId = playlistId,
-                                channelNumber = obj.optInt("num", i + 1),
+                                channelNumber = obj["num"]?.toIntOrNull() ?: (i + 1),
                                 name = name,
                                 category = "Xtream Direct",
                                 logoUrl = icon,
                                 streamUrl = streamUrl,
                                 streamFormat = "HLS",
-                                epgChannelId = obj.optString("epg_channel_id"),
+                                epgChannelId = obj["epg_channel_id"].orEmpty(),
                                 currentProgramTitle = "Direct : $name",
                                 currentProgramDesc = "Flux Xtream Codes API Ultra HD",
                                 currentProgramStart = "21:00",
@@ -296,21 +309,18 @@ object IptvProtocolService {
             val channels = mutableListOf<LiveChannelEntity>()
             httpClient.newCall(channelsReq).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val root = JSONObject(resp.body?.string() ?: "{}")
-                    val dataArr = root.optJSONObject("js")?.optJSONArray("data") ?: JSONArray()
-                    val limit = minOf(dataArr.length(), 300)
-                    for (i in 0 until limit) {
-                        val ch = dataArr.getJSONObject(i)
-                        val name = ch.optString("name", "Chaîne MAG #${i + 1}")
-                        val cmd = ch.optString("cmd").replace("ffmpeg ", "").trim()
-                        val logo = ch.optString("logo").ifBlank {
+                    val reader = resp.body?.charStream() ?: "{}".reader()
+                    forEachJsonObject(reader, "js", "data") { i, ch ->
+                        val name = ch["name"] ?: "Chaîne MAG #${i + 1}"
+                        val cmd = ch["cmd"].orEmpty().replace("ffmpeg ", "").trim()
+                        val logo = ch["logo"].orEmpty().ifBlank {
                             "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=300&q=80"
                         }
                         if (cmd.startsWith("http")) {
                             channels.add(
                                 LiveChannelEntity(
                                     playlistId = playlistId,
-                                    channelNumber = ch.optInt("number", i + 1),
+                                    channelNumber = ch["number"]?.toIntOrNull() ?: (i + 1),
                                     name = name,
                                     category = "Portail Stalker",
                                     logoUrl = logo,
@@ -343,8 +353,51 @@ object IptvProtocolService {
         }
     }
 
+    /**
+     * Streams a JSON array of objects (optionally nested under [path]) one element at a time, so that
+     * catalogs of any size can be read without loading the whole response in memory.
+     */
+    private fun forEachJsonObject(
+        source: Reader,
+        vararg path: String,
+        onObject: (index: Int, fields: Map<String, String>) -> Unit
+    ) {
+        val reader = JsonReader(source)
+        reader.isLenient = true
+        for (key in path) {
+            if (reader.peek() != JsonToken.BEGIN_OBJECT) return
+            reader.beginObject()
+            var found = false
+            while (!found && reader.hasNext()) {
+                if (reader.nextName() == key) found = true else reader.skipValue()
+            }
+            if (!found) return
+        }
+        if (path.isNotEmpty() && reader.peek() != JsonToken.BEGIN_ARRAY) return
+
+        reader.beginArray()
+        var index = 0
+        while (reader.hasNext()) {
+            val fields = HashMap<String, String>()
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val fieldName = reader.nextName()
+                when (reader.peek()) {
+                    JsonToken.STRING, JsonToken.NUMBER -> fields[fieldName] = reader.nextString()
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+            onObject(index++, fields)
+        }
+        reader.endArray()
+    }
+
+    private val attributeRegexes = listOf("group-title", "tvg-logo", "tvg-id", "catchup", "catchup-days")
+        .associateWith { Regex("$it=\"([^\"]*)\"", RegexOption.IGNORE_CASE) }
+
     private fun extractAttribute(line: String, attribute: String): String {
-        val regex = Regex("""$attribute="([^"]*)"""", RegexOption.IGNORE_CASE)
+        val regex = attributeRegexes.getValue(attribute)
         return regex.find(line)?.groupValues?.getOrNull(1)?.trim() ?: ""
     }
 }

@@ -280,7 +280,7 @@ class OrientRepository(
     suspend fun importLocalM3uUri(deviceMac: String, uri: Uri, customName: String): String =
         withContext(Dispatchers.IO) {
             try {
-                val rawContent = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                val m3uReader = context.contentResolver.openInputStream(uri)?.bufferedReader()
                     ?: return@withContext "Impossible de lire le fichier M3U sélectionné"
 
                 val playlistId = dao.insertPlaylist(
@@ -294,7 +294,14 @@ class OrientRepository(
                     )
                 )
 
-                val parsed = IptvProtocolService.parseM3uContent(rawContent, playlistId, startingChannelNumber = 50)
+                val parsed = try {
+                    m3uReader.use { reader ->
+                        IptvProtocolService.parseM3uContent(reader.lineSequence(), playlistId, startingChannelNumber = 50)
+                    }
+                } catch (e: Exception) {
+                    dao.deletePlaylist(playlistId)
+                    throw e
+                }
                 if (parsed.channels.isNotEmpty()) {
                     dao.insertChannels(parsed.channels)
                 }
