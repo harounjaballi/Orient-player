@@ -142,7 +142,7 @@ fun ActivationScreen(
 
                 Column(
                     modifier = Modifier
-                        .width(if (compact) 176.dp else 300.dp)
+                        .width(if (compact) 196.dp else 300.dp)
                         .fillMaxHeight()
                         .panel()
                         .padding(if (compact) 8.dp else 16.dp),
