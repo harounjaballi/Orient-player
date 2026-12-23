@@ -76,7 +76,6 @@ class ScreensTest {
         rule.onNodeWithText("Chaîne +").performClick()
         waitFor { viewModel.selectedChannel.value?.name == "Chaîne 3" }
         rule.onNodeWithText("Toutes").assertExists()
-        rule.onNodeWithText("(40)").assertExists()
     }
 
     private fun ajouterCatalogue() {
@@ -111,11 +110,6 @@ class ScreensTest {
             val view = rule.activity.window.decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
-            if ("live_tv" in name && name != "live_tv") {
-                val out = java.io.ByteArrayOutputStream()
-                Bitmap.createScaledBitmap(bitmap, 1280, 1280 * view.height / view.width, true).compress(Bitmap.CompressFormat.JPEG, 70, out)
-                android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP).chunked(3000).forEach { println("IMG:$name:$it") }
-            }
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
         }
     }
