@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
@@ -94,86 +93,96 @@ fun ActivationScreen(
         else -> "Pour continuer, envoyez l'adresse MAC à votre revendeur. Après l'activation, choisissez Refresh."
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind { drawWaves() }
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 28.dp, vertical = 14.dp)
-            .testTag("activation_screen"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .testTag("activation_screen")
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BrandName(24.sp)
-            Spacer(modifier = Modifier.weight(1f))
-            Label("Version ${BuildConfig.VERSION_NAME}", 12.sp, color = SoftText)
-        }
-
-        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .panel()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    title,
-                    color = if (isActive || device == null) Color.White else OrientCoralRed,
-                    fontSize = 21.sp,
-                    lineHeight = 26.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(help, color = SoftText, fontSize = 13.sp, lineHeight = 18.sp)
-                Spacer(modifier = Modifier.height(2.dp))
-                InfoRow("Adresse MAC", identity.virtualMac, 20.sp, FontWeight.Bold)
-                InfoRow("Code (clé appareil)", identity.deviceKey, 20.sp, FontWeight.Bold)
-                InfoRow("Statut", if (isActive && isTrial) "Essai gratuit" else DeviceStatus.entries.find { it.name == status }?.label ?: status)
-                if (hasEndDate) InfoRow(if (isActive) "Valable jusqu'au" else "Terminé le", SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(expiresAt)))
-                InfoRow("Appareil", identity.deviceModel)
-                InfoRow("Serveur", serverStatus)
+        // Téléphone : tout doit tenir sans défiler, et l'adresse MAC rester entière.
+        val compact = maxHeight < 440.dp || maxWidth < 800.dp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = if (compact) 16.dp else 28.dp, vertical = if (compact) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BrandName(if (compact) 22.sp else 28.sp)
+                Spacer(modifier = Modifier.weight(1f))
+                Label("Version ${BuildConfig.VERSION_NAME}", 12.sp, color = SoftText)
             }
 
-            Column(
-                modifier = Modifier
-                    .width(232.dp)
-                    .fillMaxHeight()
-                    .panel()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
+            Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(
                     modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White)
-                        .padding(6.dp)
-                ) { Image(qrCode, contentDescription = "QR code pour ajouter une playlist", modifier = Modifier.size(150.dp)) }
-                Text("Ajoutez votre playlist en scannant ce code ou sur :", color = SoftText, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
-                Text(
-                    BuildConfig.CLIENT_SITE_URL.removePrefix("https://"),
-                    color = OrientGold, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center
-                )
-            }
-        }
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .panel()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = if (compact) 14.dp else 32.dp, vertical = if (compact) 10.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 13.dp, Alignment.CenterVertically)
+                ) {
+                    Text(
+                        title,
+                        color = if (isActive || device == null) Color.White else OrientCoralRed,
+                        fontSize = if (compact) 19.sp else 30.sp,
+                        lineHeight = if (compact) 24.sp else 37.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(help, color = SoftText, fontSize = if (compact) 13.sp else 17.sp, lineHeight = if (compact) 17.sp else 23.sp)
+                    InfoRow("Adresse MAC", identity.virtualMac, compact, important = true)
+                    InfoRow("Code (clé appareil)", identity.deviceKey, compact, important = true)
+                    InfoRow("Statut", if (isActive && isTrial) "Essai gratuit" else DeviceStatus.entries.find { it.name == status }?.label ?: status, compact)
+                    if (hasEndDate) InfoRow(if (isActive) "Valable jusqu'au" else "Terminé le", SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(expiresAt)), compact)
+                    InfoRow("Appareil", identity.deviceModel, compact)
+                    InfoRow("Serveur", serverStatus, compact)
+                }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
-            PillButton(
-                if (isChecking) "Vérification…" else "Refresh", Icons.Default.Refresh, primary = true,
-                modifier = Modifier.width(210.dp).focusRequester(refreshFocus).testTag("activation_refresh"), onClick = onRefresh
-            )
-            PillButton("Exit", Icons.AutoMirrored.Filled.ExitToApp, primary = false, modifier = Modifier.width(210.dp).testTag("activation_exit"), onClick = onExit)
+                Column(
+                    modifier = Modifier
+                        .width(if (compact) 176.dp else 300.dp)
+                        .fillMaxHeight()
+                        .panel()
+                        .padding(if (compact) 8.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .padding(6.dp)
+                    ) { Image(qrCode, contentDescription = "QR code pour ajouter une playlist", modifier = Modifier.size(if (compact) 116.dp else 196.dp)) }
+                    Text("Ajoutez votre playlist en scannant ce code ou sur :", color = SoftText, fontSize = if (compact) 11.sp else 15.sp, lineHeight = if (compact) 15.sp else 20.sp, textAlign = TextAlign.Center)
+                    Text(
+                        BuildConfig.CLIENT_SITE_URL.removePrefix("https://"),
+                        color = OrientGold, fontSize = if (compact) 11.sp else 15.sp, lineHeight = if (compact) 15.sp else 20.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+                PillButton(
+                    if (isChecking) "Vérification…" else "Refresh", Icons.Default.Refresh, primary = true,
+                    modifier = Modifier.width(210.dp).focusRequester(refreshFocus).testTag("activation_refresh"), onClick = onRefresh
+                )
+                PillButton("Exit", Icons.AutoMirrored.Filled.ExitToApp, primary = false, modifier = Modifier.width(210.dp).testTag("activation_exit"), onClick = onExit)
+            }
         }
     }
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, size: TextUnit = 14.sp, weight: FontWeight = FontWeight.Medium) {
+private fun InfoRow(label: String, value: String, compact: Boolean, important: Boolean = false) {
+    val size = when {
+        important -> if (compact) 18.sp else 28.sp
+        else -> if (compact) 13.sp else 18.sp
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Label(label, 13.sp, color = SoftText, modifier = Modifier.width(140.dp))
-        Label(value, size, weight, modifier = Modifier.weight(1f))
+        Label(label, if (compact) 12.sp else 17.sp, color = SoftText, modifier = Modifier.width(if (compact) 118.dp else 200.dp))
+        Label(value, size, if (important) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
     }
 }

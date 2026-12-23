@@ -20,6 +20,7 @@ import com.example.data.local.VodMovieEntity
 import com.example.data.remote.RadioStation
 import com.example.ui.screens.ActivationScreen
 import com.example.ui.screens.RadiosScreen
+import com.example.ui.theme.OrientPlayerTheme
 import com.example.ui.viewmodel.OrientNavTab
 import com.example.ui.viewmodel.OrientViewModel
 import kotlinx.coroutines.runBlocking
@@ -142,7 +143,9 @@ class ScreensTest {
                 lastConnectionMillis = 0L, securityToken = ""
             )
             rule.runOnUiThread {
-                rule.activity.setContent { ActivationScreen(identity, device, status, "Serveur connecté", false, onRefresh = {}, onExit = { sorties++ }) }
+                rule.activity.setContent {
+                    OrientPlayerTheme { ActivationScreen(identity, device, status, "Serveur connecté", false, onRefresh = {}, onExit = { sorties++ }) }
+                }
             }
             rule.waitForIdle()
         }
