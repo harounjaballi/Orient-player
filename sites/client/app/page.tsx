@@ -1,192 +1,54 @@
-'use client'
+import Link from 'next/link'
+import Demo from './Demo'
+import QrRedirect from './QrRedirect'
 
-import { FormEvent, useEffect, useState } from 'react'
-import { Credentials, Device, Playlist, Protocol, deletePlaylist, login, savePlaylist } from './api'
-
-const SESSION_KEY = 'orient-player-session'
-const STATUS: Record<string, string> = { ACTIVE: 'Actif', PENDING: 'En attente d’activation', EXPIRED: 'Abonnement expiré', BLOCKED: 'Bloqué' }
-const PROTOCOLS: Record<Protocol, string> = { XTREAM: 'Xtream Codes', M3U: 'Lien M3U', STALKER: 'Portail Stalker' }
-
-export default function Page() {
-  const [credentials, setCredentials] = useState<Credentials>({ mac: '', key: '' })
-  const [device, setDevice] = useState<Device | null>(null)
-  const [playlists, setPlaylists] = useState<Playlist[]>([])
-  const [editing, setEditing] = useState<Playlist | 'new' | null>(null)
-  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  async function run(action: () => Promise<void>) {
-    setBusy(true)
-    setMessage(null)
-    try {
-      await action()
-    } catch (error) {
-      setMessage({ text: (error as Error).message, ok: false })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function load(current: Credentials) {
-    const result = await login(current)
-    setDevice(result.device)
-    setPlaylists(result.playlists)
-    setCredentials(current)
-    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(current)) } catch {}
-  }
-
-  useEffect(() => {
-    // Le QR code de l'application place la MAC et la clé après le # : on les lit puis on les efface de l'adresse.
-    const hash = new URLSearchParams(window.location.hash.slice(1))
-    const fromQr = { mac: hash.get('mac') ?? '', key: hash.get('key') ?? '' }
-    if (window.location.hash) history.replaceState(null, '', window.location.pathname)
-    let saved: Credentials | null = null
-    try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? 'null') } catch {}
-    const initial = fromQr.mac && fromQr.key ? fromQr : saved
-    if (initial) {
-      setCredentials(initial)
-      run(() => load(initial))
-    }
-  }, [])
-
-  function logout() {
-    try { sessionStorage.removeItem(SESSION_KEY) } catch {}
-    setDevice(null)
-    setPlaylists([])
-    setEditing(null)
-    setMessage(null)
-    setCredentials({ mac: '', key: '' })
-  }
-
-  const notice = message && <p role="status" className={`notice ${message.ok ? 'ok' : 'bad'}`}>{message.text}</p>
-
-  if (!device) {
-    return (
-      <main>
-        <section className="panel narrow">
-          <h1>Orient <em>Player</em></h1>
-          <p className="muted">Gérez les playlists de votre appareil. L’adresse MAC et la clé s’affichent dans l’application, en touchant l’adresse MAC en haut de l’accueil.</p>
-          {notice}
-          <form onSubmit={(event) => { event.preventDefault(); run(() => load(credentials)) }}>
-            <label>Adresse MAC
-              <input required className="mono" placeholder="00:1A:79:00:00:00" autoComplete="off" value={credentials.mac}
-                onChange={(event) => setCredentials({ ...credentials, mac: event.target.value.toUpperCase() })} />
-            </label>
-            <label>Clé appareil (6 chiffres)
-              <input required className="mono" inputMode="numeric" pattern="[0-9]{6}" autoComplete="off" value={credentials.key}
-                onChange={(event) => setCredentials({ ...credentials, key: event.target.value.trim() })} />
-            </label>
-            <button className="primary" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</button>
-          </form>
-        </section>
-      </main>
-    )
-  }
-
-  const expiry = device.plan === 'PERMANENT' ? 'activation permanente'
-    : device.expires_at_ms > 0 ? `jusqu’au ${new Date(device.expires_at_ms).toLocaleDateString('fr-FR')}` : ''
-
+export default function Home() {
   return (
     <main>
-      <header>
-        <h1>Orient <em>Player</em></h1>
-        <button onClick={logout}>Se déconnecter</button>
-      </header>
-      {notice}
-      <section className="panel">
-        <div className="row between">
-          <h3 className="mono">{device.mac}</h3>
-          <span className={`status ${device.status}`}>{STATUS[device.status] ?? device.status}</span>
-        </div>
-        <p className="muted small">{[device.model, device.status === 'ACTIVE' && expiry].filter(Boolean).join(' · ')}</p>
-        {device.status !== 'ACTIVE' && <p className="small">Vous pouvez préparer vos playlists. Elles arriveront dans l’application dès que votre appareil sera activé.</p>}
-      </section>
-
-      <div className="row between">
-        <h2>Mes playlists</h2>
-        {editing === null && <button className="primary" onClick={() => setEditing('new')}>Ajouter une playlist</button>}
-      </div>
-
-      {editing !== null && (
-        <PlaylistForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} busy={busy}
-          onCancel={() => setEditing(null)}
-          onSave={(playlist) => run(async () => {
-            await savePlaylist(credentials, playlist, editing === 'new' ? null : editing.id)
-            await load(credentials)
-            setEditing(null)
-            setMessage({ text: 'Playlist enregistrée. Dans l’application, ouvrez Mes playlists puis Actualiser pour la recevoir tout de suite.', ok: true })
-          })} />
-      )}
-
-      {playlists.length === 0 && editing === null && <p className="muted">Aucune playlist pour le moment.</p>}
-      {playlists.map((playlist) => (
-        <section className="panel" key={playlist.id}>
-          <div className="row between">
-            <div>
-              <h3>{playlist.name}</h3>
-              <p className="muted small">{PROTOCOLS[playlist.protocol]} · {hostOf(playlist.server_url)}</p>
-            </div>
+      <QrRedirect />
+      <section className="room">
+        <div className="wrap intro">
+          <h1>Toute votre télé, bien rangée.</h1>
+          <div>
+            <p>Orient Player réunit vos chaînes, films, séries et radios, sur téléphone comme sur la télé.</p>
             <div className="row">
-              <button disabled={busy} onClick={() => setEditing(playlist)}>Modifier</button>
-              <button disabled={busy} className="danger" onClick={() => {
-                if (!window.confirm(`Supprimer la playlist « ${playlist.name} » ?`)) return
-                run(async () => {
-                  await deletePlaylist(credentials, playlist.id)
-                  await load(credentials)
-                  setMessage({ text: 'Playlist supprimée.', ok: true })
-                })
-              }}>Supprimer</button>
+              <Link className="button primary" href="/telechargement">Télécharger l’application</Link>
+              <Link className="button" href="/playlist">Ajouter ma playlist</Link>
             </div>
           </div>
-        </section>
-      ))}
+        </div>
+        <Demo />
+      </section>
+
+      <section className="wrap phone">
+        <div className="handset"><img src="/captures/telephone.webp" width={1600} height={720} loading="lazy" alt="L’écran TV en direct d’Orient Player sur un téléphone" /></div>
+        <div>
+          <h2>Le même écran dans la poche</h2>
+          <p>Sur téléphone, vous gardez la liste des chaînes, l’image et le programme sous les yeux. Touchez l’image pour passer en plein écran.</p>
+        </div>
+      </section>
+
+      <section className="wrap details">
+        <figure>
+          <div className="crop guide"><img src="/captures/live.webp" alt="Le programme en cours, son avancement et le programme suivant" loading="lazy" /></div>
+          <figcaption><h2>Ce qui passe, et ce qui suit</h2><p>Quand votre fournisseur propose un guide TV, chaque chaîne affiche l’émission en cours, le temps restant et la suivante.</p></figcaption>
+        </figure>
+        <figure>
+          <div className="crop episodes"><img src="/captures/series.webp" alt="La fiche d’une série avec ses épisodes" loading="lazy" /></div>
+          <figcaption><h2>Les séries, saison par saison</h2><p>Choisissez une série, puis un épisode. Les favoris et les vidéos commencées se retrouvent au même endroit.</p></figcaption>
+        </figure>
+      </section>
+
+      <section className="start">
+        <div className="wrap">
+          <h2>Prêt en trois étapes</h2>
+          <ol>
+            <li><h3>Installez l’application</h3><p>Sur votre téléphone, votre box Android TV ou votre Fire TV.</p><Link href="/telechargement">Voir les téléchargements</Link></li>
+            <li><h3>Notez l’adresse MAC et la clé</h3><p>Elles s’affichent dans l’application. Le QR code évite de les recopier.</p></li>
+            <li><h3>Ajoutez votre playlist ici</h3><p>Xtream Codes, lien M3U ou portail Stalker. Elle arrive dans l’application dès que l’appareil est activé.</p><Link href="/playlist">Ouvrir Ma playlist</Link></li>
+          </ol>
+        </div>
+      </section>
     </main>
-  )
-}
-
-function hostOf(url: string) {
-  try { return new URL(url).host } catch { return url }
-}
-
-function PlaylistForm({ initial, busy, onSave, onCancel }: {
-  initial: Playlist | null; busy: boolean; onSave: (playlist: Omit<Playlist, 'id'>) => void; onCancel: () => void
-}) {
-  const [protocol, setProtocol] = useState<Protocol>(initial?.protocol ?? 'XTREAM')
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    const value = (name: string) => String(data.get(name) ?? '').trim()
-    onSave({
-      name: value('name'), protocol, server_url: value('server_url'),
-      username: value('username'), password: value('password'), stalker_mac: value('stalker_mac').toUpperCase(),
-    })
-  }
-
-  return (
-    <form className="panel" onSubmit={submit}>
-      <h3>{initial ? 'Modifier la playlist' : 'Nouvelle playlist'}</h3>
-      <label>Type
-        <select value={protocol} onChange={(event) => setProtocol(event.target.value as Protocol)}>
-          {Object.entries(PROTOCOLS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>
-      <label>Nom<input name="name" maxLength={80} placeholder="Ma playlist" defaultValue={initial?.name} /></label>
-      <label>{protocol === 'M3U' ? 'Lien du fichier M3U' : 'Adresse du serveur'}
-        <input name="server_url" type="url" required placeholder="http://exemple.com:8080" defaultValue={initial?.server_url}
-          onChange={(event) => { if (/\.m3u|get\.php/i.test(event.target.value)) setProtocol('M3U') }} />
-      </label>
-      {protocol === 'XTREAM' && <>
-        <label>Nom d’utilisateur<input name="username" required autoComplete="off" defaultValue={initial?.username} /></label>
-        <label>Mot de passe<input name="password" type="password" required autoComplete="new-password" defaultValue={initial?.password} /></label>
-      </>}
-      {protocol === 'STALKER' && (
-        <label>Adresse MAC du portail (vide : celle de l’application)<input name="stalker_mac" className="mono" defaultValue={initial?.stalker_mac} /></label>
-      )}
-      <div className="row">
-        <button className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button>
-        <button type="button" onClick={onCancel}>Annuler</button>
-      </div>
-    </form>
   )
 }

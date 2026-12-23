@@ -15,17 +15,19 @@ const ERRORS: Record<string, string> = {
   invalid_url: 'L’adresse doit commencer par http:// ou https://.',
   missing_credentials: 'Le nom d’utilisateur et le mot de passe sont obligatoires.',
   too_many_playlists: 'Vous avez atteint la limite de 20 playlists.',
+  too_many: 'Trop de messages reçus en ce moment. Réessayez dans une heure.',
+  invalid_message: 'Remplissez votre nom, un moyen de vous répondre et votre message.',
   not_found: 'Cette playlist n’existe plus. Actualisez la page.',
 }
 
-async function call<T>(name: string, credentials: Credentials, params: object = {}): Promise<T> {
+async function rpc<T>(name: string, params: object): Promise<T> {
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   let response: Response
   try {
     response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/rpc/${name}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: key, Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ p_mac: credentials.mac, p_key: credentials.key, ...params }),
+      body: JSON.stringify(params),
     })
   } catch {
     throw new Error('Serveur injoignable. Vérifiez votre connexion Internet.')
@@ -34,6 +36,9 @@ async function call<T>(name: string, credentials: Credentials, params: object = 
   if (!result?.ok) throw new Error(ERRORS[result?.error] ?? 'Le serveur a refusé la demande. Réessayez plus tard.')
   return result
 }
+
+const call = <T,>(name: string, credentials: Credentials, params: object = {}) =>
+  rpc<T>(name, { p_mac: credentials.mac, p_key: credentials.key, ...params })
 
 export const login = (credentials: Credentials) =>
   call<{ device: Device; playlists: Playlist[] }>('client_login', credentials)
@@ -46,3 +51,6 @@ export const savePlaylist = (credentials: Credentials, playlist: Omit<Playlist, 
 
 export const deletePlaylist = (credentials: Credentials, id: string) =>
   call('client_delete_playlist', credentials, { p_id: id })
+
+export const sendMessage = (name: string, contact: string, mac: string, message: string) =>
+  rpc('client_contact', { p_name: name, p_contact: contact, p_mac: mac, p_message: message })

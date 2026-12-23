@@ -57,14 +57,24 @@ create table if not exists public.op_logs (
 );
 create index if not exists op_logs_created_idx on public.op_logs (created_at desc);
 
+create table if not exists public.op_messages (
+  id bigint generated always as identity primary key,
+  name text not null,
+  contact text not null,
+  mac text not null default '',
+  message text not null,
+  created_at timestamptz not null default now()
+);
+
 alter table public.op_settings enable row level security;
 alter table public.op_admins enable row level security;
 alter table public.op_devices enable row level security;
 alter table public.op_playlists enable row level security;
 alter table public.op_logs enable row level security;
+alter table public.op_messages enable row level security;
 
-revoke all on public.op_settings, public.op_admins, public.op_devices, public.op_playlists, public.op_logs
-  from anon, authenticated;
+revoke all on public.op_settings, public.op_admins, public.op_devices, public.op_playlists, public.op_logs,
+  public.op_messages from anon, authenticated;
 
 -- Retire l'accès public de l'ancien script, s'il a été exécuté dans ce projet.
 drop policy if exists "Allow public API access to devices" on public.devices;
@@ -277,6 +287,21 @@ begin
   return public.op_delete_playlist(upper(trim(p_mac)), 'Site client', p_id);
 end $$;
 
+-- Formulaire de contact du site. Au plus 30 messages par heure, pour qu'un robot ne remplisse pas la base.
+create or replace function public.client_contact(p_name text, p_contact text, p_mac text, p_message text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if trim(coalesce(p_name, '')) = '' or trim(coalesce(p_contact, '')) = '' or trim(coalesce(p_message, '')) = '' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_message');
+  end if;
+  if (select count(*) from public.op_messages where created_at > now() - interval '1 hour') >= 30 then
+    return jsonb_build_object('ok', false, 'error', 'too_many');
+  end if;
+  insert into public.op_messages (name, contact, mac, message)
+  values (left(trim(p_name), 80), left(trim(p_contact), 120), left(upper(trim(coalesce(p_mac, ''))), 17), left(trim(p_message), 2000));
+  return jsonb_build_object('ok', true);
+end $$;
+
 -- ---------- Dashboard admin ----------
 
 create or replace function public.admin_overview() returns jsonb
@@ -291,7 +316,17 @@ begin
         'playlist_count', (select count(*) from public.op_playlists p where p.mac = d.mac)
       ) order by d.created_at desc), '[]'::jsonb) from public.op_devices d),
     'logs', (select coalesce(jsonb_agg(to_jsonb(l) order by l.id desc), '[]'::jsonb)
-             from (select * from public.op_logs order by id desc limit 100) l));
+             from (select * from public.op_logs order by id desc limit 100) l),
+    'messages', (select coalesce(jsonb_agg(to_jsonb(m) order by m.id desc), '[]'::jsonb)
+                 from (select * from public.op_messages order by id desc limit 200) m));
+end $$;
+
+create or replace function public.admin_delete_message(p_id bigint) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.op_is_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  delete from public.op_messages where id = p_id;
+  return jsonb_build_object('ok', true);
 end $$;
 
 create or replace function public.admin_set_subscription(p_mac text, p_plan text) returns jsonb
@@ -364,7 +399,8 @@ begin
       and p.proname = any (array['op_hash','op_status','op_playlists_json','op_device_json','op_save_playlist',
         'op_delete_playlist','op_device_ok','op_client_check','op_is_admin','device_sync','device_save_playlist',
         'device_delete_playlist','client_login','client_save_playlist','client_delete_playlist','admin_overview',
-        'admin_set_subscription','admin_update_device','admin_delete_device','admin_set_trial_days'])
+        'admin_set_subscription','admin_update_device','admin_delete_device','admin_set_trial_days',
+        'client_contact','admin_delete_message'])
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.name like 'device\_%' or f.name like 'client\_%' then

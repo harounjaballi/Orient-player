@@ -10,7 +10,8 @@ type Device = {
   activation_code: string; device_key: string; last_seen_at: string; created_at: string; playlist_count: number
 }
 type Log = { id: number; mac: string; action: string; detail: string; actor: string; created_at: string }
-type Overview = { trial_days: number; devices: Device[]; logs: Log[] }
+type Message = { id: number; name: string; contact: string; mac: string; message: string; created_at: string }
+type Overview = { trial_days: number; devices: Device[]; logs: Log[]; messages: Message[] }
 
 const STATUS: Record<string, string> = { ACTIVE: 'Actif', PENDING: 'En attente', EXPIRED: 'Expiré', BLOCKED: 'Bloqué' }
 const PLANS: Record<string, string> = {
@@ -76,7 +77,7 @@ function Dashboard() {
   const [data, setData] = useState<Overview | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'devices' | 'logs' | 'settings'>('devices')
+  const [tab, setTab] = useState<'devices' | 'messages' | 'logs' | 'settings'>('devices')
   const [filter, setFilter] = useState('')
   const [search, setSearch] = useState('')
 
@@ -115,6 +116,7 @@ function Dashboard() {
         <h1>Orient <em>Player</em></h1>
         <div className="row">
           <button aria-pressed={tab === 'devices'} onClick={() => setTab('devices')}>Appareils</button>
+          <button aria-pressed={tab === 'messages'} onClick={() => setTab('messages')}>Messages{data && data.messages.length > 0 ? ` (${data.messages.length})` : ''}</button>
           <button aria-pressed={tab === 'logs'} onClick={() => setTab('logs')}>Historique</button>
           <button aria-pressed={tab === 'settings'} onClick={() => setTab('settings')}>Réglages</button>
           <button onClick={() => load()}>Actualiser</button>
@@ -141,6 +143,21 @@ function Dashboard() {
             <tbody>{visible.map((device) => <DeviceRow key={device.mac} device={device} busy={busy} act={act} />)}</tbody>
           </table></div>}
       </>}
+
+      {data && tab === 'messages' && (data.messages.length === 0
+        ? <p className="muted">Aucun message. Ceux du formulaire de contact du site client arrivent ici.</p>
+        : data.messages.map((item) => (
+          <section className="panel" key={item.id}>
+            <div className="row between">
+              <h3>{item.name}</h3>
+              <button className="danger" disabled={busy} onClick={() => {
+                if (window.confirm(`Supprimer le message de ${item.name} ?`)) act('admin_delete_message', { p_id: item.id })
+              }}>Supprimer</button>
+            </div>
+            <p className="muted small">{dateTime(item.created_at)}, répondre à : <strong>{item.contact}</strong>{item.mac && <>, appareil <span className="mono">{item.mac}</span></>}</p>
+            <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0 }}>{item.message}</p>
+          </section>
+        )))}
 
       {data && tab === 'logs' && (data.logs.length === 0 ? <p className="muted">Aucune activité.</p> : <div className="scroll"><table>
         <thead><tr><th>Date</th><th>Appareil</th><th>Action</th><th>Détail</th><th>Origine</th></tr></thead>

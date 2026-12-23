@@ -2,7 +2,7 @@
 
 - `app/` : application Android (TV, box, téléphone)
 - `supabase/schema.sql` : base de données sécurisée
-- `sites/client/` : site où le client gère ses playlists avec sa MAC et sa clé appareil
+- `sites/client/` : site public (accueil et démonstration, Playlist, Téléchargement, Contact) ; le client y gère ses playlists avec sa MAC et sa clé appareil
 - `sites/admin/` : dashboard d'activation des appareils
 
 ## En ligne
@@ -27,3 +27,7 @@ Chaque fusion dans `main` met à jour les deux sites. L'adresse du serveur et la
 Le secret `ANDROID_KEYSTORE` contient la clé de signature en base64. Tant qu'il ne change pas, chaque nouvel APK
 s'installe par-dessus l'ancien, sans perdre les playlists. Conservez une copie de cette clé hors de GitHub et ne la
 publiez jamais : sans elle, les appareils devront désinstaller l'app avant toute mise à jour.
+
+## Version téléchargeable
+
+À chaque fusion dans `main`, GitHub Actions publie `OrientPlayer.apk` dans les Releases. Le menu Téléchargement du site et l'adresse courte `/apk` pointent toujours vers la dernière version. Le secret `ANDROID_KEYSTORE` doit rester en place : sans lui, rien n'est publié.
