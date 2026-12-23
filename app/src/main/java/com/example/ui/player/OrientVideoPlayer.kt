@@ -801,7 +801,6 @@ fun OrientMiniPlayerPreview(
     channelName: String,
     programTitle: String,
     onOpenFullscreen: () -> Unit,
-    onZapChannel: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -866,100 +865,28 @@ fun OrientMiniPlayerPreview(
             )
         }
 
-        // Top Live Badge & Fullscreen Trigger
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)
-                    )
-                )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(OrientEmerald)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "APERÇU DIRECT • $channelName",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(
-                onClick = onOpenFullscreen,
-                modifier = Modifier
-                    .size(32.dp)
-                    .background(OrientElectricBlue.copy(alpha = 0.85f), CircleShape)
-                    .testTag("mini_player_fullscreen_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Fullscreen,
-                    contentDescription = "Mode plein écran",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        // Bottom Zapping & Program Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
-                    )
-                )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .align(Alignment.BottomStart)
+                .background(Brush.horizontalGradient(listOf(Color(0xE62A0E6B), Color.Transparent)))
+                .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Text(
-                text = programTitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = OrientTurquoise,
+                text = channelName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                overflow = TextOverflow.Ellipsis
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(
-                    color = OrientMidnightDark.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.clickable { onZapChannel(-1) }
-                ) {
-                    Text(
-                        text = "CH-",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-                Surface(
-                    color = OrientMidnightDark.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.clickable { onZapChannel(1) }
-                ) {
-                    Text(
-                        text = "CH+",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = OrientTurquoise,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
+            Text(
+                text = programTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

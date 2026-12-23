@@ -654,7 +654,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
             currentProgramEnd = current?.let { hour.format(Date(it.endMillis)) }.orEmpty(),
             currentProgramProgress = current?.let { (now - it.startMillis).toFloat() / (it.endMillis - it.startMillis) } ?: 0f,
             nextProgramTitle = next?.title.orEmpty(),
-            nextProgramTime = next?.let { hour.format(Date(it.startMillis)) }.orEmpty()
+            nextProgramTime = next?.let { "${hour.format(Date(it.startMillis))}-${hour.format(Date(it.endMillis))}" }.orEmpty()
         )
     }
 
