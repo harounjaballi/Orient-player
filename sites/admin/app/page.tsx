@@ -86,7 +86,7 @@ function Dashboard() {
     if (failure) {
       setError(failure.code === '42501' ? 'Ce compte n’est pas administrateur. Ajoutez-le à la table op_admins.' : 'Données indisponibles. Réessayez plus tard.')
     } else {
-      setData(overview)
+      setData({ ...overview, messages: overview.messages ?? [] })
       setError('')
     }
   }, [])
