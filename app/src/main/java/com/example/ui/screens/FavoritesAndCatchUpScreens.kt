@@ -1,10 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,13 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -52,170 +46,13 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.local.CatchUpProgram
 import com.example.data.local.LiveChannelEntity
-import com.example.data.local.SeriesEntity
-import com.example.data.local.VodMovieEntity
 import com.example.ui.theme.OrientBorderBlue
-import com.example.ui.theme.OrientCardNavy
 import com.example.ui.theme.OrientDeepNavy
 import com.example.ui.theme.OrientElectricBlue
 import com.example.ui.theme.OrientGold
-import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientSurfaceNavy
 import com.example.ui.theme.OrientTextSecondary
 import com.example.ui.theme.OrientTurquoise
-
-@Composable
-fun FavoritesScreen(
-    channels: List<LiveChannelEntity>,
-    movies: List<VodMovieEntity>,
-    seriesList: List<SeriesEntity>,
-    onPlayChannel: (LiveChannelEntity) -> Unit,
-    onOpenMovie: (VodMovieEntity) -> Unit,
-    onOpenSeries: (SeriesEntity) -> Unit,
-    onToggleChannelFav: (LiveChannelEntity) -> Unit,
-    onToggleMovieFav: (VodMovieEntity) -> Unit,
-    onToggleSeriesFav: (SeriesEntity) -> Unit
-) {
-    val favChannels = remember(channels) { channels.filter { it.isFavorite } }
-    val favMovies = remember(movies) { movies.filter { it.isFavorite } }
-    val favSeries = remember(seriesList) { seriesList.filter { it.isFavorite } }
-    val resumeMovies = remember(movies) { movies.filter { it.resumePositionMs > 0L } }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("favorites_screen_list"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
-        // Section 1: Favorite Live TV Channels
-        item {
-            SectionHeader(
-                title = "Chaînes TV Favorites (${favChannels.size})",
-                subtitle = "Accès direct à vos chaînes en direct préférées"
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            if (favChannels.isEmpty()) {
-                EmptyFavoriteCard("Aucune chaîne favorite. Cliquez sur l'étoile ★ dans LIVE TV pour en ajouter.")
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(favChannels, key = { it.id }) { channel ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = OrientDeepNavy),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .width(230.dp)
-                                .border(1.dp, OrientBorderBlue, RoundedCornerShape(16.dp))
-                                .clickable { onPlayChannel(channel) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AsyncImage(
-                                    model = channel.logoUrl,
-                                    contentDescription = channel.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = channel.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = channel.currentProgramTitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = OrientTurquoise,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Section 2: Resume Watching (VOD)
-        if (resumeMovies.isNotEmpty()) {
-            item {
-                SectionHeader(
-                    title = "Reprise de Lecture (${resumeMovies.size})",
-                    subtitle = "Reprenez vos films exactement là où vous vous êtes arrêté"
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(resumeMovies, key = { it.id }) { movie ->
-                        Box(modifier = Modifier.width(160.dp)) {
-                            MoviePosterCard(
-                                movie = movie,
-                                onClick = { onOpenMovie(movie) },
-                                onToggleFavorite = { onToggleMovieFav(movie) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Section 3: Favorite Movies
-        item {
-            SectionHeader(
-                title = "Films Favoris (${favMovies.size})",
-                subtitle = "Votre sélection cinéma Ultra HD"
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            if (favMovies.isEmpty()) {
-                EmptyFavoriteCard("Aucun film favori sélectionné.")
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(favMovies, key = { it.id }) { movie ->
-                        Box(modifier = Modifier.width(160.dp)) {
-                            MoviePosterCard(
-                                movie = movie,
-                                onClick = { onOpenMovie(movie) },
-                                onToggleFavorite = { onToggleMovieFav(movie) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Section 4: Favorite Series
-        item {
-            SectionHeader(
-                title = "Séries Favorites (${favSeries.size})",
-                subtitle = "Vos séries suivies avec passage automatique à l'épisode suivant"
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            if (favSeries.isEmpty()) {
-                EmptyFavoriteCard("Aucune série favorite sélectionnée.")
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(favSeries, key = { it.id }) { series ->
-                        Box(modifier = Modifier.width(165.dp)) {
-                            SeriesPosterCard(
-                                series = series,
-                                onClick = { onOpenSeries(series) },
-                                onToggleFavorite = { onToggleSeriesFav(series) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun CatchUpScreen(
@@ -380,44 +217,5 @@ fun CatchUpScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, subtitle: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.Star, contentDescription = null, tint = OrientGold, modifier = Modifier.size(22.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = OrientTextSecondary
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyFavoriteCard(message: String) {
-    Surface(
-        color = OrientCardNavy.copy(alpha = 0.6f),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, OrientBorderBlue, RoundedCornerShape(14.dp))
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = OrientTextSecondary,
-            modifier = Modifier.padding(16.dp)
-        )
     }
 }

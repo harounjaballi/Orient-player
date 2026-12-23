@@ -257,6 +257,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var catchUpJob: Job? = null
+    private var episodesJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -451,8 +452,9 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     // --- SERIES & AUTO-NEXT EPISODE PLAYBACK ---
     fun openSeriesDetail(series: SeriesEntity?) {
         _selectedSeriesDetail.value = series
+        episodesJob?.cancel()
         if (series == null) return
-        viewModelScope.launch {
+        episodesJob = viewModelScope.launch {
             _episodesMessage.value = "Chargement des épisodes…"
             _episodesMessage.value = repository.loadEpisodes(series).orEmpty()
         }

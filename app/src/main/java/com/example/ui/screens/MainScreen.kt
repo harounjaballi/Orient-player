@@ -51,6 +51,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,6 +135,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val serverStatus by viewModel.serverStatus.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
 
+    var favoriteSection by rememberSaveable { mutableStateOf<String?>(null) }
+
     LaunchedEffect(currentTab) {
         if (currentTab == OrientNavTab.RADIOS || currentTab == OrientNavTab.SEARCH) viewModel.loadRadios()
     }
@@ -155,7 +160,10 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val isDeviceSuspended = deviceStatus != DeviceStatus.ACTIVE.name &&
         currentTab != OrientNavTab.HOME_HUB &&
         currentTab != OrientNavTab.SETTINGS
-    // L'écran Live TV a sa propre barre du haut et sa propre barre de commandes.
+    // Ces écrans ont leur propre barre du haut et leur propre barre de commandes (OrientFrame).
+    val hasOwnFrame = !isDeviceSuspended && currentTab in setOf(
+        OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.SERIES, OrientNavTab.RADIOS, OrientNavTab.FAVORITES
+    )
     val showsLiveTv = currentTab == OrientNavTab.LIVE_TV && !isDeviceSuspended
 
     Column(
@@ -202,7 +210,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 }
             }
     ) {
-        if (currentTab != OrientNavTab.HOME_HUB && !showsLiveTv) {
+        if (currentTab != OrientNavTab.HOME_HUB && !hasOwnFrame) {
             OrientSubScreenTopBar(
                 currentTab = currentTab,
                 language = language,
@@ -294,9 +302,13 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                         movies = movies,
                         selectedCategory = selectedMovieCat,
                         searchQuery = searchQuery,
-                        selectedMovieDetail = selectedMovieDetail,
+                        selectedMovie = selectedMovieDetail,
+                        isImporting = importingPlaylistIds.isNotEmpty(),
+                        tabTitle = { tabTitleForLang(it, language) },
+                        onSelectTab = { viewModel.selectTab(it) },
+                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                         onSelectCategory = { viewModel.selectMovieCategory(it) },
-                        onOpenMovieDetail = { viewModel.openMovieDetail(it) },
+                        onSelectMovie = { viewModel.openMovieDetail(it) },
                         onPlayMovie = { movie, resume -> viewModel.playMovie(movie, resume) },
                         onToggleFavorite = { viewModel.toggleMovieFavorite(it) }
                     )
@@ -307,9 +319,13 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                         episodesMessage = episodesMessage,
                         selectedCategory = selectedSeriesCat,
                         searchQuery = searchQuery,
-                        selectedSeriesDetail = selectedSeriesDetail,
+                        selectedSeries = selectedSeriesDetail,
+                        isImporting = importingPlaylistIds.isNotEmpty(),
+                        tabTitle = { tabTitleForLang(it, language) },
+                        onSelectTab = { viewModel.selectTab(it) },
+                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                         onSelectCategory = { viewModel.selectSeriesCategory(it) },
-                        onOpenSeriesDetail = { viewModel.openSeriesDetail(it) },
+                        onSelectSeries = { viewModel.openSeriesDetail(it) },
                         onPlayEpisode = { series, ep, resume -> viewModel.playEpisode(series, ep, resume) },
                         onToggleFavorite = { viewModel.toggleSeriesFavorite(it) }
                     )
@@ -318,13 +334,21 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                         stations = radioStations,
                         message = radiosMessage,
                         searchQuery = searchQuery,
-                        onPlayStation = { viewModel.playRadioStation(it) }
+                        tabTitle = { tabTitleForLang(it, language) },
+                        onSelectTab = { viewModel.selectTab(it) },
+                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
+                        onOpenFullscreen = { viewModel.playRadioStation(it) }
                     )
 
                     OrientNavTab.FAVORITES -> FavoritesScreen(
                         channels = visibleChannels,
                         movies = movies,
                         seriesList = seriesList,
+                        selectedSection = favoriteSection,
+                        tabTitle = { tabTitleForLang(it, language) },
+                        onSelectTab = { viewModel.selectTab(it) },
+                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
+                        onSelectSection = { favoriteSection = it },
                         onPlayChannel = { viewModel.selectChannel(it, true) },
                         onOpenMovie = { viewModel.selectTab(OrientNavTab.MOVIES); viewModel.openMovieDetail(it) },
                         onOpenSeries = { viewModel.selectTab(OrientNavTab.SERIES); viewModel.openSeriesDetail(it) },
@@ -394,7 +418,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         }
 
         // BOTTOM STATUS & REMOTE CONTROL BAR
-        if (!showsLiveTv) OrientTvBottomStatusBar(
+        if (!hasOwnFrame) OrientTvBottomStatusBar(
             serverStatusText = serverStatus,
             isServerActive = deviceStatus == DeviceStatus.ACTIVE.name,
             onOkSelect = {

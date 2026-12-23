@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,22 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -56,168 +47,12 @@ import coil.compose.AsyncImage
 import com.example.data.local.LiveChannelEntity
 import com.example.data.local.SeriesEntity
 import com.example.data.local.VodMovieEntity
-import com.example.ui.theme.CardRadiosEnd
-import com.example.ui.theme.CardRadiosStart
+import com.example.data.remote.RadioStation
 import com.example.ui.theme.OrientBorderBlue
 import com.example.ui.theme.OrientBrandPurple
 import com.example.ui.theme.OrientDeepNavy
-import com.example.ui.theme.OrientElectricBlue
 import com.example.ui.theme.OrientGold
-import com.example.ui.theme.OrientMidnightDark
-import com.example.ui.theme.OrientTextSecondary
 import com.example.ui.theme.OrientTurquoise
-import com.example.data.remote.RadioStation
-
-@Composable
-fun RadiosScreen(
-    stations: List<RadioStation>,
-    message: String,
-    searchQuery: String,
-    onPlayStation: (RadioStation) -> Unit
-) {
-    val filtered = remember(stations, searchQuery) {
-        if (searchQuery.isBlank()) {
-            stations
-        } else {
-            stations.filter {
-                it.name.contains(searchQuery, ignoreCase = true) ||
-                    it.genre.contains(searchQuery, ignoreCase = true) ||
-                    it.country.contains(searchQuery, ignoreCase = true)
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("radios_screen")
-    ) {
-        if (stations.isEmpty()) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = OrientTextSecondary,
-                modifier = Modifier.padding(24.dp)
-            )
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 260.dp),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            items(filtered, key = { it.id }) { station ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = OrientDeepNavy),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, OrientGold.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                        .clickable { onPlayStation(station) }
-                        .testTag("radio_card_${station.id}")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        CardRadiosEnd.copy(alpha = 0.65f),
-                                        OrientDeepNavy
-                                    )
-                                )
-                            )
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(CardRadiosStart),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AsyncImage(
-                                model = station.logoUrl,
-                                contentDescription = station.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.35f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Radio,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.GraphicEq,
-                                    contentDescription = null,
-                                    tint = OrientGold,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = station.quality,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = OrientGold
-                                )
-                            }
-                            Text(
-                                text = station.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = station.genre,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = OrientTurquoise,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = station.country,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = OrientTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { onPlayStation(station) },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(OrientGold, CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Écouter",
-                                tint = OrientMidnightDark
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun GlobalSearchScreen(
