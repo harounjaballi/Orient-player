@@ -11,73 +11,60 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.local.EpisodeEntity
 import com.example.data.local.SeriesEntity
 import com.example.ui.theme.OrientBorderBlue
-import com.example.ui.theme.OrientCardNavy
 import com.example.ui.theme.OrientDeepNavy
 import com.example.ui.theme.OrientElectricBlue
 import com.example.ui.theme.OrientGold
-import com.example.ui.theme.OrientGradientButton
-import com.example.ui.theme.OrientGradientPill
-import com.example.ui.theme.OrientGradients
 import com.example.ui.theme.OrientMidnightDark
-import com.example.ui.theme.OrientSurfaceNavy
-import com.example.ui.theme.OrientTextSecondary
 import com.example.ui.theme.OrientTurquoise
+import com.example.ui.viewmodel.OrientNavTab
+
+private const val ALL_SERIES = "Toutes"
+private const val FAVORITE_SERIES = "Favoris"
 
 @Composable
 fun SeriesScreen(
@@ -86,82 +73,226 @@ fun SeriesScreen(
     episodesMessage: String,
     selectedCategory: String,
     searchQuery: String,
-    selectedSeriesDetail: SeriesEntity?,
+    selectedSeries: SeriesEntity?,
+    isImporting: Boolean,
+    tabTitle: (OrientNavTab) -> String,
+    onSelectTab: (OrientNavTab) -> Unit,
+    onOpenMenu: () -> Unit,
     onSelectCategory: (String) -> Unit,
-    onOpenSeriesDetail: (SeriesEntity?) -> Unit,
+    onSelectSeries: (SeriesEntity) -> Unit,
     onPlayEpisode: (SeriesEntity, EpisodeEntity, Boolean) -> Unit,
     onToggleFavorite: (SeriesEntity) -> Unit
 ) {
+    val byId = remember(seriesList) { seriesList.associateBy { it.id } }
+    val favoriteCount = remember(seriesList) { seriesList.count { it.isFavorite } }
     val categories = remember(seriesList) {
-        val dynamic = seriesList.map { it.category }.distinct()
-        listOf("Toutes", "Favoris") + dynamic
+        seriesList.groupingBy { it.category }.eachCount().map { OrientCategory(it.key, it.value) }
     }
-
-    val filteredSeries = remember(seriesList, selectedCategory, searchQuery) {
-        val byCat = when (selectedCategory) {
-            "Toutes" -> seriesList
-            "Favoris" -> seriesList.filter { it.isFavorite }
+    val posters = remember(seriesList, selectedCategory, searchQuery) {
+        val byCategory = when (selectedCategory) {
+            ALL_SERIES -> seriesList
+            FAVORITE_SERIES -> seriesList.filter { it.isFavorite }
             else -> seriesList.filter { it.category.equals(selectedCategory, ignoreCase = true) }
         }
-        if (searchQuery.isBlank()) {
-            byCat
+        val found = if (searchQuery.isBlank()) byCategory
+        else byCategory.filter {
+            it.title.contains(searchQuery, ignoreCase = true) ||
+                it.genre.contains(searchQuery, ignoreCase = true) ||
+                it.description.contains(searchQuery, ignoreCase = true)
+        }
+        found.map { it.toPoster() }
+    }
+    val current = selectedSeries?.let { byId[it.id] }
+    val firstId = posters.firstOrNull()?.id
+    LaunchedEffect(current == null, firstId) {
+        if (current == null) byId[firstId]?.let(onSelectSeries)
+    }
+    val resumeEpisode = remember(episodes, current?.lastWatchedEpisodeId) {
+        episodes.find { it.id == current?.lastWatchedEpisodeId } ?: episodes.find { it.resumePositionMs > 0L } ?: episodes.firstOrNull()
+    }
+    val playResume = { if (current != null && resumeEpisode != null) onPlayEpisode(current, resumeEpisode, true) }
+
+    OrientFrame(
+        currentTab = OrientNavTab.SERIES,
+        tabTitle = tabTitle,
+        onSelectTab = onSelectTab,
+        commands = {
+            MenuCommand(onOpenMenu)
+            OkCommand("Regarder", playResume)
+            BackCommand { onSelectTab(OrientNavTab.HOME_HUB) }
+            FavoriteCommand(current?.isFavorite == true) { current?.let(onToggleFavorite) }
+        }
+    ) { showPromo ->
+        Column(modifier = Modifier.weight(0.215f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CategoryPanel(
+                first = OrientCategory(ALL_SERIES, seriesList.size),
+                categories = categories,
+                pinned = OrientCategory(FAVORITE_SERIES, favoriteCount),
+                selected = selectedCategory,
+                onSelect = onSelectCategory,
+                defaultIcon = Icons.Default.VideoLibrary,
+                modifier = Modifier.weight(1f)
+            )
+            if (showPromo) PromoCard()
+        }
+        if (posters.isEmpty()) {
+            EmptyCatalog(seriesList.isNotEmpty(), isImporting, "Aucune série ici", { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
         } else {
-            byCat.filter {
-                it.title.contains(searchQuery, ignoreCase = true) ||
-                    it.genre.contains(searchQuery, ignoreCase = true) ||
-                    it.description.contains(searchQuery, ignoreCase = true)
-            }
+            PosterGrid(
+                posters = posters,
+                selectedId = current?.id,
+                listKey = selectedCategory + searchQuery,
+                // Un second appui sur la série déjà choisie reprend la lecture.
+                onClick = { id -> if (id == current?.id) playResume() else byId[id]?.let(onSelectSeries) },
+                onToggleFavorite = { id -> byId[id]?.let(onToggleFavorite) },
+                modifier = Modifier.weight(0.425f)
+            )
         }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(categories) { category ->
-                val isSelected = category == selectedCategory
-                OrientGradientPill(
-                    selected = isSelected,
-                    onClick = { onSelectCategory(category) },
-                    label = category,
-                    modifier = Modifier.testTag("series_category_chip_$category")
-                )
-            }
-        }
-
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 165.dp),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("series_poster_grid")
-        ) {
-            items(filteredSeries, key = { it.id }) { series ->
-                SeriesPosterCard(
-                    series = series,
-                    onClick = { onOpenSeriesDetail(series) },
-                    onToggleFavorite = { onToggleFavorite(series) }
-                )
-            }
-        }
-    }
-
-    if (selectedSeriesDetail != null) {
-        SeriesDetailDialog(
-            series = selectedSeriesDetail,
+        if (current == null) EmptyPanel("Choisissez une série", Modifier.weight(0.36f))
+        else SeriesPanel(
+            series = current,
             episodes = episodes,
             message = episodesMessage,
-            onDismiss = { onOpenSeriesDetail(null) },
-            onPlayEpisode = { episode, resume ->
-                onOpenSeriesDetail(null)
-                onPlayEpisode(selectedSeriesDetail, episode, resume)
-            },
-            onToggleFavorite = { onToggleFavorite(selectedSeriesDetail) }
+            resumeEpisode = resumeEpisode,
+            onPlayResume = playResume,
+            onPlayEpisode = { onPlayEpisode(current, it, true) },
+            onToggleFavorite = { onToggleFavorite(current) },
+            modifier = Modifier.weight(0.36f)
         )
+    }
+}
+
+@Composable
+private fun SeriesPanel(
+    series: SeriesEntity,
+    episodes: List<EpisodeEntity>,
+    message: String,
+    resumeEpisode: EpisodeEntity?,
+    onPlayResume: () -> Unit,
+    onPlayEpisode: (EpisodeEntity) -> Unit,
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val seasons = remember(episodes) { episodes.map { it.seasonNumber }.distinct().sorted() }
+    var chosenSeason by remember(series.id) { mutableStateOf<Int?>(null) }
+    val season = chosenSeason ?: resumeEpisode?.seasonNumber
+    val seasonEpisodes = remember(episodes, season) { episodes.filter { it.seasonNumber == season } }
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .panel()
+            .testTag("series_detail")
+    ) {
+        Row(modifier = Modifier.padding(12.dp)) {
+            Artwork(
+                series.posterUrl, series.title,
+                Modifier
+                    .width(72.dp)
+                    .aspectRatio(0.7f)
+                    .clip(RoundedCornerShape(8.dp))
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Label(series.title, 17.sp, FontWeight.Bold)
+                val details = listOfNotNull(
+                    series.rating.takeIf { it > 0 }?.let { "★ $it" },
+                    series.year.takeIf { it > 0 }?.toString(),
+                    series.genre.ifEmpty { null }
+                )
+                Label(details.joinToString(" • "), 12.sp, color = OrientGold)
+                Text(
+                    text = series.description,
+                    color = SoftText,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (seasons.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp)
+            ) {
+                seasons.forEach { number ->
+                    PillButton("Saison $number", null, primary = number == season, modifier = Modifier.testTag("season_tab_$number")) {
+                        chosenSeason = number
+                    }
+                }
+            }
+        }
+
+        LazyColumn(
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            if (episodes.isEmpty()) item { Label(message.ifEmpty { "Aucun épisode disponible" }, 13.sp, color = SoftText) }
+            items(seasonEpisodes, key = { it.id }) { episode ->
+                EpisodeRow(episode, isCurrent = episode.id == resumeEpisode?.id) { onPlayEpisode(episode) }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+        ) {
+            if (resumeEpisode != null) {
+                val action = if (resumeEpisode.resumePositionMs > 0L) "Reprendre" else "Regarder"
+                PillButton(
+                    label = "$action S${resumeEpisode.seasonNumber} E${resumeEpisode.episodeNumber}",
+                    icon = Icons.Default.PlayArrow,
+                    primary = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("resume_series_button"),
+                    onClick = onPlayResume
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .tvClickable(CircleShape, onClick = onToggleFavorite)
+            ) { FavoriteIcon(series.isFavorite, 24.dp) }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(episode: EpisodeEntity, isCurrent: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(9.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (isCurrent) Color(0xFF12389B) else Color(0xFF0C1848))
+            .tvClickable(shape, onClick = onClick)
+            .testTag("episode_card_s${episode.seasonNumber}e${episode.episodeNumber}")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+        ) {
+            Label("${episode.episodeNumber}", 13.sp, FontWeight.Bold, VioletLight, Modifier.width(28.dp))
+            Label(episode.title, 13.sp, FontWeight.Medium, modifier = Modifier.weight(1f))
+            if (episode.durationMinutes > 0) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Label("${episode.durationMinutes} min", 11.sp, color = SoftText)
+            }
+            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = SoftText, modifier = Modifier.size(18.dp))
+        }
+        if (episode.resumePositionMs > 0L && episode.totalDurationMs > 0L) {
+            ProgressLine(episode.resumePositionMs.toFloat() / episode.totalDurationMs, Modifier.fillMaxWidth())
+        }
     }
 }
 
@@ -245,266 +376,6 @@ fun SeriesPosterCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SeriesDetailDialog(
-    series: SeriesEntity,
-    episodes: List<EpisodeEntity>,
-    message: String,
-    onDismiss: () -> Unit,
-    onPlayEpisode: (EpisodeEntity, Boolean) -> Unit,
-    onToggleFavorite: () -> Unit
-) {
-    val seasons = remember(episodes) {
-        episodes.map { it.seasonNumber }.distinct().sorted().ifEmpty { listOf(1) }
-    }
-    var selectedSeason by remember { mutableIntStateOf(seasons.first()) }
-    LaunchedEffect(seasons) {
-        if (selectedSeason !in seasons) selectedSeason = seasons.first()
-    }
-    val seasonEpisodes = remember(episodes, selectedSeason) {
-        episodes.filter { it.seasonNumber == selectedSeason }
-    }
-
-    val resumeEpisode = remember(episodes, series.lastWatchedEpisodeId) {
-        episodes.find { it.id == series.lastWatchedEpisodeId }
-            ?: episodes.find { it.resumePositionMs > 0L }
-            ?: episodes.firstOrNull()
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 800.dp)
-                .height(620.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .border(1.5.dp, OrientGradients.ActiveBorderBrush, RoundedCornerShape(24.dp)),
-            color = OrientMidnightDark
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Header with Backdrop
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                ) {
-                    AsyncImage(
-                        model = series.backdropUrl,
-                        contentDescription = series.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.35f), OrientMidnightDark)
-                                )
-                            )
-                    )
-
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(12.dp)
-                            .background(OrientMidnightDark.copy(alpha = 0.75f), CircleShape)
-                            .testTag("close_series_detail_btn")
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = "Fermer", tint = Color.White)
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                    ) {
-                        Text(
-                            text = listOfNotNull(
-                                series.year.takeIf { it > 0 }?.toString(),
-                                series.genre,
-                                series.rating.takeIf { it > 0 }?.let { "★ $it" }
-                            ).joinToString(" • "),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OrientTurquoise
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = series.title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = series.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OrientTextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                // Quick Resume + Season Tabs
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState())
-                    ) {
-                        seasons.forEach { seasonNum ->
-                            OrientGradientPill(
-                                selected = selectedSeason == seasonNum,
-                                onClick = { selectedSeason = seasonNum },
-                                label = "Saison $seasonNum",
-                                modifier = Modifier.testTag("season_tab_$seasonNum")
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (resumeEpisode != null) {
-                            OrientGradientButton(
-                                text = "Reprendre S${resumeEpisode.seasonNumber}E${resumeEpisode.episodeNumber}",
-                                onClick = { onPlayEpisode(resumeEpisode, true) },
-                                leadingIcon = Icons.Default.PlayArrow,
-                                modifier = Modifier.testTag("resume_series_button")
-                            )
-                        }
-
-                        OutlinedButton(onClick = onToggleFavorite) {
-                            Icon(
-                                imageVector = if (series.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                                contentDescription = "Favori",
-                                tint = if (series.isFavorite) OrientGold else Color.White
-                            )
-                        }
-                    }
-                }
-
-                if (episodes.isEmpty() && message.isNotEmpty()) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = OrientTextSecondary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                    )
-                }
-
-                // Episodes List
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 20.dp)
-                ) {
-                    items(seasonEpisodes, key = { it.id }) { ep ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = OrientCardNavy),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, OrientBorderBlue, RoundedCornerShape(14.dp))
-                                .clickable { onPlayEpisode(ep, true) }
-                                .testTag("episode_card_s${ep.seasonNumber}e${ep.episodeNumber}")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(120.dp)
-                                        .height(72.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(OrientDeepNavy)
-                                ) {
-                                    AsyncImage(
-                                        model = ep.thumbnailUrl,
-                                        contentDescription = ep.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .align(Alignment.Center)
-                                            .background(OrientElectricBlue.copy(alpha = 0.85f), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-
-                                    if (ep.resumePositionMs > 0L && ep.totalDurationMs > 0L) {
-                                        val progress = (ep.resumePositionMs.toFloat() / ep.totalDurationMs.toFloat()).coerceIn(0.05f, 0.98f)
-                                        LinearProgressIndicator(
-                                            progress = { progress },
-                                            color = OrientTurquoise,
-                                            trackColor = Color.Black.copy(alpha = 0.6f),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(4.dp)
-                                                .align(Alignment.BottomCenter)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(14.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = ep.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = if (ep.durationMinutes > 0) "${ep.durationMinutes} min" else "",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = OrientTurquoise
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = ep.overview,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = OrientTextSecondary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

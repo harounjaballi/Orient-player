@@ -3,6 +3,7 @@ package com.example
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -14,6 +15,8 @@ import com.example.data.local.OrientDatabase
 import com.example.data.local.PlaylistConfigEntity
 import com.example.data.local.SeriesEntity
 import com.example.data.local.VodMovieEntity
+import com.example.data.remote.RadioStation
+import com.example.ui.screens.RadiosScreen
 import com.example.ui.viewmodel.OrientNavTab
 import com.example.ui.viewmodel.OrientViewModel
 import kotlinx.coroutines.runBlocking
@@ -52,7 +55,7 @@ class ScreensTest {
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
         waitFor { viewModel.deviceStatus.value == "ACTIVE" && viewModel.recommendedItems.value.isNotEmpty() && viewModel.selectedChannel.value != null }
         assertEquals("La première chaîne, adulte, ne doit pas être choisie", "Chaîne 2", viewModel.selectedChannel.value?.name)
-        for (tab in listOf(OrientNavTab.HOME_HUB, OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.PLAYLISTS)) {
+        for (tab in listOf(OrientNavTab.HOME_HUB, OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.FAVORITES, OrientNavTab.PLAYLISTS)) {
             rule.runOnUiThread { viewModel.selectTab(tab) }
             rule.waitForIdle()
             capture("catalogue_${tab.name.lowercase()}")
@@ -62,6 +65,7 @@ class ScreensTest {
         rule.waitForIdle()
         rule.onNodeWithText("Saison 3").assertExists()
         rule.onNodeWithText("Pilote").assertExists()
+        capture("catalogue_series")
     }
 
     @Test
@@ -73,9 +77,31 @@ class ScreensTest {
         rule.runOnUiThread { viewModel.selectTab(OrientNavTab.LIVE_TV) }
         rule.waitForIdle()
         capture("telephone_live_tv")
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.MOVIES) }
+        rule.waitForIdle()
+        capture("telephone_movies")
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.LIVE_TV) }
         rule.onNodeWithText("Chaîne +").performClick()
         waitFor { viewModel.selectedChannel.value?.name == "Chaîne 3" }
         rule.onNodeWithText("Toutes").assertExists()
+    }
+
+    @Test
+    fun radiosParPays() {
+        val stations = (1..12).map {
+            RadioStation("r$it", "Radio $it", if (it % 3 == 0) "France" else "Tunisie", "pop • info", "MP3 • 128 kbps", "", "http://127.0.0.1:1/r$it")
+        }
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                RadiosScreen(stations, "", "", tabTitle = { it.titleFr }, onSelectTab = {}, onOpenMenu = {}, onOpenFullscreen = {})
+            }
+        }
+        rule.waitForIdle()
+        capture("catalogue_radios")
+        rule.onNodeWithText("France").performClick()
+        rule.onNodeWithText("(4)").assertExists()
+        rule.onNodeWithText("Radio 6").assertExists()
+        rule.onNodeWithText("Radio 2").assertDoesNotExist()
     }
 
     private fun ajouterCatalogue() {
@@ -85,7 +111,7 @@ class ScreensTest {
             dao.replacePlaylistContent(
                 id,
                 (1..40).map { LiveChannelEntity(playlistId = id, channelNumber = it, name = "Chaîne $it", category = CATEGORIES[it % CATEGORIES.size], logoUrl = "", streamUrl = "http://127.0.0.1:1/$it", epgChannelId = "c$it", isAdult = it == 1) },
-                (1..30).map { VodMovieEntity(playlistId = id, title = "Film $it", category = "Action", posterUrl = "http://127.0.0.1:1/p", backdropUrl = "", streamUrl = "http://127.0.0.1:1/m$it", year = 2020, genre = "Action", rating = 7.5, durationMinutes = 0, director = "", cast = "", description = "Résumé") },
+                (1..30).map { VodMovieEntity(isFavorite = it <= 5, playlistId = id, title = "Film $it", category = "Action", posterUrl = "http://127.0.0.1:1/p", backdropUrl = "", streamUrl = "http://127.0.0.1:1/m$it", year = 2020, genre = "Action", rating = 7.5, durationMinutes = 0, director = "", cast = "", description = "Résumé") },
                 listOf(SeriesEntity(playlistId = id, title = "Ma série", category = "Drame", posterUrl = "http://127.0.0.1:1/p", backdropUrl = "", year = 0, genre = "Drame", rating = 0.0, seasonsCount = 1, description = "") to
                     listOf(EpisodeEntity(seriesId = 0, seasonNumber = 3, episodeNumber = 1, title = "Pilote", overview = "", durationMinutes = 40, thumbnailUrl = "", streamUrl = "http://127.0.0.1:1/e")))
             )
