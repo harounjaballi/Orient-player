@@ -49,11 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -232,29 +228,7 @@ fun HomeHubScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(
-                                    SpanStyle(
-                                        color = Color.White,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                ) {
-                                    append("Orient ")
-                                }
-                                withStyle(
-                                    SpanStyle(
-                                        brush = OrientGradients.PrimaryButtonBrush,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontStyle = FontStyle.Italic
-                                    )
-                                ) {
-                                    append("Player")
-                                }
-                            },
-                            fontSize = 24.sp,
-                            lineHeight = 26.sp
-                        )
+                        BrandName(26.sp, OrientGradients.PrimaryButtonBrush)
                         Text(
                             text = "YOUR MEDIA. YOUR WORLD",
                             color = OrientTextSecondary,

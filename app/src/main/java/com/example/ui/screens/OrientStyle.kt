@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -104,6 +105,7 @@ import com.example.R
 import com.example.data.local.SeriesEntity
 import com.example.data.local.VodMovieEntity
 import com.example.data.remote.IptvProtocolService
+import com.example.ui.theme.BrandFontFamily
 import com.example.ui.theme.OrientCoralRed
 import com.example.ui.theme.OrientGold
 import com.example.ui.viewmodel.OrientNavTab
@@ -252,13 +254,15 @@ private fun isOnline(context: Context): Boolean {
 }
 
 @Composable
-internal fun BrandName(size: TextUnit) {
+internal fun BrandName(size: TextUnit, playerBrush: Brush = SolidColor(Color(0xFF9A4DFF))) {
     Text(
         text = buildAnnotatedString {
             withStyle(SpanStyle(color = Color.White)) { append("Orient ") }
-            withStyle(SpanStyle(color = Color(0xFF9A4DFF), fontStyle = FontStyle.Italic)) { append("Player") }
+            withStyle(SpanStyle(brush = playerBrush)) { append("Player") }
         },
+        fontFamily = BrandFontFamily,
         fontSize = size,
+        lineHeight = size * 1.2f,
         fontWeight = FontWeight.Bold,
         maxLines = 1
     )
