@@ -64,11 +64,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -655,23 +651,7 @@ private fun OrientSubScreenTopBar(
                 modifier = Modifier.size(28.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Bold)) {
-                        append("Orient ")
-                    }
-                    withStyle(
-                        SpanStyle(
-                            brush = OrientGradients.PrimaryButtonBrush,
-                            fontWeight = FontWeight.Bold,
-                            fontStyle = FontStyle.Italic
-                        )
-                    ) {
-                        append("Player")
-                    }
-                },
-                fontSize = 16.sp
-            )
+            BrandName(18.sp, OrientGradients.PrimaryButtonBrush)
         }
 
         // Scrollable Module Tabs with Electric Blue -> Turquoise Gradient Active Pill

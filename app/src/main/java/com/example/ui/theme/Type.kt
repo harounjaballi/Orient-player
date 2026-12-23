@@ -14,6 +14,9 @@ val SpaceGroteskFontFamily = FontFamily(
     Font(R.font.space_grotesk, FontWeight.Bold)
 )
 
+/** Réservée au nom « Orient Player ». Licence libre SIL OFL 1.1. */
+val BrandFontFamily = FontFamily(Font(R.font.reem_kufi_bold, FontWeight.Bold))
+
 val PlusJakartaSansFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Normal),
     Font(R.font.plus_jakarta_sans, FontWeight.Medium),
