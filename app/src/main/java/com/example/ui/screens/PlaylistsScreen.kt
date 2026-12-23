@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -46,11 +47,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.local.PlaylistConfigEntity
 import com.example.data.local.PlaylistProtocol
+import com.example.data.remote.IptvProtocolService
 import com.example.ui.theme.OrientBorderBlue
 import com.example.ui.theme.OrientCoralRed
 import com.example.ui.theme.OrientDeepNavy
@@ -207,8 +210,17 @@ private fun AddPlaylistDialog(
     var password by remember { mutableStateOf("") }
     var stalkerMac by remember { mutableStateOf("") }
 
-    val urlValid = serverUrl.trim().let { it.startsWith("http://") || it.startsWith("https://") }
-    val valid = urlValid && (protocol != PlaylistProtocol.XTREAM || (username.isNotBlank() && password.isNotBlank()))
+    var error by remember { mutableStateOf("") }
+
+    fun submit() {
+        error = when {
+            serverUrl.isBlank() -> "Collez d'abord le lien ou l'adresse du serveur."
+            protocol == PlaylistProtocol.XTREAM && (username.isBlank() || password.isBlank()) ->
+                "Saisissez le nom d'utilisateur et le mot de passe, ou choisissez M3U si vous avez un lien complet."
+            else -> ""
+        }
+        if (error.isEmpty()) onConfirm(name, protocol, serverUrl, username, password, stalkerMac)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -224,9 +236,12 @@ private fun AddPlaylistDialog(
                             FilterChip(selected = protocol == value, onClick = { protocol = value }, label = { Text(label) })
                         }
                 }
-                DialogField(name, "Nom (facultatif)") { name = it }
-                DialogField(serverUrl, if (protocol == PlaylistProtocol.M3U) "Adresse du fichier M3U (http…)" else "Adresse du serveur (http…)") {
+                DialogField(serverUrl, if (protocol == PlaylistProtocol.M3U) "Adresse du fichier M3U (http…)" else "Adresse du serveur (http…)", isUrl = true) {
                     serverUrl = it
+                    if (IptvProtocolService.looksLikeM3uUrl(it)) protocol = PlaylistProtocol.M3U
+                }
+                if (error.isNotEmpty()) {
+                    Text(error, style = MaterialTheme.typography.bodySmall, color = OrientCoralRed)
                 }
                 if (protocol == PlaylistProtocol.XTREAM) {
                     DialogField(username, "Nom d'utilisateur") { username = it }
@@ -235,10 +250,11 @@ private fun AddPlaylistDialog(
                 if (protocol == PlaylistProtocol.STALKER) {
                     DialogField(stalkerMac, "Adresse MAC du portail (vide : celle de l'app)") { stalkerMac = it }
                 }
+                DialogField(name, "Nom (facultatif)") { name = it }
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(name, protocol, serverUrl, username, password, stalkerMac) }, enabled = valid) {
+            Button(onClick = { submit() }) {
                 Text("Ajouter")
             }
         },
@@ -247,12 +263,15 @@ private fun AddPlaylistDialog(
 }
 
 @Composable
-private fun DialogField(value: String, label: String, isPassword: Boolean = false, onChange: (String) -> Unit) {
+private fun DialogField(value: String, label: String, isPassword: Boolean = false, isUrl: Boolean = false, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (isUrl) KeyboardType.Uri else if (isPassword) KeyboardType.Password else KeyboardType.Text
+        ),
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         modifier = Modifier.fillMaxWidth()
     )
