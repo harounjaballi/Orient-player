@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -146,6 +147,7 @@ fun LiveTvScreen(
     searchQuery: String,
     parentalEnabled: Boolean,
     isAdultUnlocked: Boolean,
+    isImporting: Boolean,
     tabTitle: (OrientNavTab) -> String,
     onSelectTab: (OrientNavTab) -> Unit,
     onOpenMenu: () -> Unit,
@@ -218,6 +220,7 @@ fun LiveTvScreen(
                         selectedChannelId = selectedChannel?.id,
                         listKey = selectedCategory + searchQuery,
                         hasPlaylist = channels.isNotEmpty(),
+                        isImporting = isImporting,
                         isLocked = ::isLocked,
                         onClick = { channel ->
                             if (isLocked(channel)) {
@@ -551,6 +554,7 @@ private fun ChannelPanel(
     selectedChannelId: Long?,
     listKey: String,
     hasPlaylist: Boolean,
+    isImporting: Boolean,
     isLocked: (LiveChannelEntity) -> Boolean,
     onClick: (LiveChannelEntity) -> Unit,
     onToggleFavorite: (LiveChannelEntity) -> Unit,
@@ -573,8 +577,14 @@ private fun ChannelPanel(
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Label(if (hasPlaylist) "Aucune chaîne ici" else "Aucune playlist", 14.sp, color = SoftText)
-            if (!hasPlaylist) {
+            val loading = isImporting && !hasPlaylist
+            if (loading) CircularProgressIndicator(color = VioletLight, modifier = Modifier.size(32.dp))
+            Label(
+                text = if (hasPlaylist) "Aucune chaîne ici" else if (loading) "Téléchargement en cours…" else "Aucune playlist",
+                size = 14.sp,
+                color = SoftText
+            )
+            if (!hasPlaylist && !loading) {
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)

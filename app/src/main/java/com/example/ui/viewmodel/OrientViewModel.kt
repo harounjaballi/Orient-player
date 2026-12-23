@@ -170,6 +170,8 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    val importingPlaylistIds: StateFlow<Set<Long>> = repository.importingIds
+
     private val _radioStations = MutableStateFlow<List<RadioStation>>(emptyList())
     val radioStations: StateFlow<List<RadioStation>> = _radioStations.asStateFlow()
 
@@ -549,7 +551,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addPlaylist(name: String, protocol: PlaylistProtocol, serverUrl: String, username: String, password: String, stalkerMac: String) {
         viewModelScope.launch {
-            _statusBannerMessage.value = "Ajout de la playlist en cours…"
+            _statusBannerMessage.value = "Téléchargement de la playlist en cours…"
             _statusBannerMessage.value =
                 repository.addPlaylist(_deviceIdentity.value, name, protocol, serverUrl, username, password, stalkerMac)
         }

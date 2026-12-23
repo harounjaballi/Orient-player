@@ -24,6 +24,10 @@ import com.example.data.remote.ParsedPlaylistData
 import com.example.data.remote.SupabaseService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,6 +44,11 @@ class OrientRepository(
     val allSeries: Flow<List<SeriesEntity>> = dao.observeAllSeries()
 
     private val syncLock = Mutex()
+
+    private val _importingIds = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** Playlists en cours de téléchargement. */
+    val importingIds: StateFlow<Set<Long>> = _importingIds.asStateFlow()
 
     fun observeDevice(mac: String): Flow<DeviceEntity?> = dao.observeDeviceByMac(mac)
 
@@ -149,17 +158,7 @@ class OrientRepository(
             val cloudId = if (SupabaseService.isConfigured()) SupabaseService.savePlaylist(identity, playlist) else null
             dao.insertPlaylist(playlist.copy(cloudId = cloudId.orEmpty()))
         }
-        val message = refreshPlaylist(id)
-        val saved = dao.getPlaylist(id)
-        val xtream = IptvProtocolService.xtreamCredentials(playlist.serverUrl)
-        if (protocol != PlaylistProtocol.M3U || saved == null || saved.lastError.isEmpty() || xtream == null) return message
-
-        // Certains serveurs Xtream désactivent le lien M3U : le même compte fonctionne alors en mode Xtream.
-        val reachable = IptvProtocolService.fetchCatalog(
-            playlist.copy(protocol = PlaylistProtocol.XTREAM.name, serverUrl = xtream.first, username = xtream.second, password = xtream.third)
-        ).isSuccess
-        if (!reachable || !deletePlaylist(identity, saved)) return message
-        return addPlaylist(identity, name, PlaylistProtocol.XTREAM, xtream.first, xtream.second, xtream.third, "")
+        return refreshPlaylist(id, identity)
     }
 
     /** Met à jour les playlists dont le contenu date de plus de [maxAgeMillis]. */
@@ -170,20 +169,58 @@ class OrientRepository(
             .map { refreshPlaylist(it.id) }
     }
 
-    private suspend fun refreshPlaylist(id: Long): String = syncLock.withLock {
-        val playlist = dao.getPlaylist(id) ?: return@withLock "Playlist supprimée"
-        IptvProtocolService.fetchCatalog(playlist.withStalkerMac()).fold(
-            onSuccess = { catalog ->
-                saveCatalog(playlist, catalog)
-                refreshXmltv(playlist.id, catalog)
-                "« ${playlist.name} » : ${catalog.channels.size} chaînes, ${catalog.movies.size} films, ${catalog.series.size} séries"
-            },
-            onFailure = { error ->
-                val message = error.localizedMessage ?: "erreur inconnue"
-                dao.updatePlaylist(playlist.copy(lastError = message))
-                "Échec de « ${playlist.name} » : $message"
+    /** Avec [identity], un lien M3U refusé par un serveur Xtream est converti en playlist Xtream. */
+    private suspend fun refreshPlaylist(id: Long, identity: DeviceIdentity? = null): String = whileImporting(id) {
+        syncLock.withLock {
+            val original = dao.getPlaylist(id) ?: return@withLock "Playlist supprimée"
+            var playlist = original
+            var result = IptvProtocolService.fetchCatalog(original.withStalkerMac())
+            if (result.isFailure && identity != null) {
+                convertToXtream(identity, original)?.let { (converted, catalog) ->
+                    playlist = converted
+                    result = Result.success(catalog)
+                }
             }
+            result.fold(
+                onSuccess = { catalog ->
+                    saveCatalog(playlist, catalog)
+                    _importingIds.update { it - id }
+                    refreshXmltv(playlist.id, catalog)
+                    "« ${playlist.name} » : ${catalog.channels.size} chaînes, ${catalog.movies.size} films, ${catalog.series.size} séries"
+                },
+                onFailure = { error ->
+                    val message = error.localizedMessage ?: "erreur inconnue"
+                    dao.updatePlaylist(playlist.copy(lastError = message))
+                    "Échec de « ${playlist.name} » : $message"
+                }
+            )
+        }
+    }
+
+    /** Certains serveurs Xtream désactivent le lien M3U : le même compte fonctionne alors en mode Xtream. */
+    private suspend fun convertToXtream(
+        identity: DeviceIdentity,
+        playlist: PlaylistConfigEntity
+    ): Pair<PlaylistConfigEntity, ParsedPlaylistData>? {
+        if (playlist.protocol != PlaylistProtocol.M3U.name) return null
+        val (server, username, password) = IptvProtocolService.xtreamCredentials(playlist.serverUrl) ?: return null
+        val converted = playlist.copy(
+            protocol = PlaylistProtocol.XTREAM.name, serverUrl = server, username = username, password = password
         )
+        val catalog = IptvProtocolService.fetchCatalog(converted).getOrNull() ?: return null
+        if (playlist.cloudId.isEmpty()) return converted to catalog
+        val cloudId = SupabaseService.savePlaylist(identity, converted) ?: return null
+        SupabaseService.deletePlaylist(identity, playlist.cloudId)
+        return converted.copy(cloudId = cloudId) to catalog
+    }
+
+    private suspend fun <T> whileImporting(id: Long, block: suspend () -> T): T {
+        _importingIds.update { it + id }
+        return try {
+            block()
+        } finally {
+            _importingIds.update { it - id }
+        }
     }
 
     private suspend fun saveCatalog(playlist: PlaylistConfigEntity, catalog: ParsedPlaylistData) {
@@ -225,7 +262,9 @@ class OrientRepository(
             )
             val id = dao.insertPlaylist(playlist)
             try {
-                val catalog = input.bufferedReader().use { IptvProtocolService.parseM3uContent(it.lineSequence(), id) }
+                val catalog = whileImporting(id) {
+                    input.bufferedReader().use { IptvProtocolService.parseM3uContent(it.lineSequence(), id) }
+                }
                 if (catalog.channels.isEmpty() && catalog.movies.isEmpty() && catalog.series.isEmpty()) {
                     throw Exception("aucune chaîne trouvée dans ce fichier")
                 }

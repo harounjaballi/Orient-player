@@ -31,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -69,6 +70,7 @@ fun PlaylistsScreen(
     playlists: List<PlaylistConfigEntity>,
     clientSiteUrl: String,
     isRefreshing: Boolean,
+    importingIds: Set<Long>,
     onAdd: (name: String, protocol: PlaylistProtocol, serverUrl: String, username: String, password: String, stalkerMac: String) -> Unit,
     onImportFile: (Uri) -> Unit,
     onRefresh: () -> Unit,
@@ -124,7 +126,7 @@ fun PlaylistsScreen(
             }
         }
         items(playlists, key = { it.id }) { playlist ->
-            PlaylistCard(playlist = playlist, onDelete = { pendingDelete = playlist })
+            PlaylistCard(playlist = playlist, isImporting = playlist.id in importingIds, onDelete = { pendingDelete = playlist })
         }
     }
 
@@ -164,7 +166,7 @@ private fun ButtonLabel(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 }
 
 @Composable
-private fun PlaylistCard(playlist: PlaylistConfigEntity, onDelete: () -> Unit) {
+private fun PlaylistCard(playlist: PlaylistConfigEntity, isImporting: Boolean, onDelete: () -> Unit) {
     val protocolLabel = PlaylistProtocol.entries.find { it.name == playlist.protocol }?.label ?: playlist.protocol
     val updated = if (playlist.lastUpdatedMillis > 0L) {
         "Mise à jour le " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE).format(Date(playlist.lastUpdatedMillis))
@@ -186,12 +188,28 @@ private fun PlaylistCard(playlist: PlaylistConfigEntity, onDelete: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = OrientTurquoise
                 )
-                Text(updated, style = MaterialTheme.typography.bodySmall, color = OrientTextSecondary)
-                if (playlist.lastError.isNotEmpty()) {
-                    Text("Erreur : ${playlist.lastError}", style = MaterialTheme.typography.bodySmall, color = OrientCoralRed)
+                if (isImporting) {
+                    Text(
+                        text = "Téléchargement en cours… Cela peut prendre quelques minutes pour une grande playlist.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White
+                    )
+                    LinearProgressIndicator(
+                        color = OrientTurquoise,
+                        trackColor = OrientBorderBlue,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .testTag("playlist_importing")
+                    )
+                } else {
+                    Text(updated, style = MaterialTheme.typography.bodySmall, color = OrientTextSecondary)
+                    if (playlist.lastError.isNotEmpty()) {
+                        Text("Erreur : ${playlist.lastError}", style = MaterialTheme.typography.bodySmall, color = OrientCoralRed)
+                    }
                 }
             }
-            IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_playlist_${playlist.id}")) {
+            if (!isImporting) IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_playlist_${playlist.id}")) {
                 Icon(Icons.Default.Delete, contentDescription = "Supprimer ${playlist.name}", tint = OrientCoralRed)
             }
         }
