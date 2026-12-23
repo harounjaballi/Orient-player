@@ -2,6 +2,14 @@ package com.example.ui.player
 
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -14,4 +22,29 @@ internal fun iptvPlayerBuilder(context: Context): ExoPlayer.Builder {
     val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
     return ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+}
+
+/** Coupe l'image et le son quand l'app passe en arrière-plan, puis reprend au retour (au direct pour une chaîne). */
+@Composable
+internal fun PauseInBackground(player: Player?, isLive: Boolean) {
+    var resumeOnReturn by remember(player) { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        resumeOnReturn = player?.playWhenReady == true
+        player?.pause()
+        // Libère la connexion : beaucoup de fournisseurs n'en autorisent qu'une à la fois.
+        if (isLive) player?.stop()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (resumeOnReturn && player != null) {
+            resumeOnReturn = false
+            if (isLive) player.reconnectToLive()
+            player.play()
+        }
+    }
+}
+
+/** Reprend une chaîne au direct : l'ancienne position peut ne plus exister sur le serveur. */
+internal fun Player.reconnectToLive() {
+    seekToDefaultPosition()
+    prepare()
 }

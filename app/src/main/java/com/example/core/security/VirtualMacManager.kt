@@ -3,6 +3,7 @@ package com.example.core.security
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import android.media.MediaDrm
 import android.os.Build
 import android.provider.Settings
 import java.security.MessageDigest
@@ -19,6 +20,11 @@ data class DeviceIdentity(
     val deviceType: String
 )
 
+/**
+ * Coordonnées de l'appareil (MAC, code, clé). Elles sont calculées à partir de l'identifiant Android,
+ * donc identiques après une mise à jour, un effacement des données ou une réinstallation.
+ * Ne jamais modifier ce calcul : les activations et les playlists en ligne y sont rattachées.
+ */
 object VirtualMacManager {
     private const val PREFS_NAME = "orient_player_secure_identity"
     private const val KEY_INSTALLATION_ID = "installation_id"
@@ -42,36 +48,21 @@ object VirtualMacManager {
             val seed = if (androidId.length >= 8 && androidId != "9774d56d682e549c") {
                 "orient-$androidId-${Build.BOARD}-${Build.MODEL}"
             } else {
-                "orient-${UUID.randomUUID()}"
+                // Box sans identifiant Android : celui de la puce DRM survit aussi à une réinstallation.
+                "orient-${drmId() ?: UUID.randomUUID().toString()}"
             }
-
-            val hash = sha256Bytes(seed)
             installationId = UUID.nameUUIDFromBytes(seed.toByteArray()).toString().uppercase(Locale.ROOT)
-
-            // Use 00:1A:79 prefix (standard IPTV / Stalker Portal compatible virtual MAC OUI)
-            val b3 = String.format(Locale.ROOT, "%02X", hash[0].toInt() and 0xFF)
-            val b4 = String.format(Locale.ROOT, "%02X", hash[1].toInt() and 0xFF)
-            val b5 = String.format(Locale.ROOT, "%02X", hash[2].toInt() and 0xFF)
-            virtualMac = "00:1A:79:$b3:$b4:$b5"
-
-            // 6-digit numerical activation code & 8-char device key
-            val codeInt = ((hash[3].toInt() and 0xFF) shl 16) or
-                ((hash[4].toInt() and 0xFF) shl 8) or
-                (hash[5].toInt() and 0xFF)
-            val sixDigits = (codeInt % 900000) + 100000
-            activationCode = "${sixDigits / 1000}-${String.format(Locale.ROOT, "%03d", sixDigits % 1000)}"
-
-            val keyInt = ((hash[6].toInt() and 0xFF) shl 16) or
-                ((hash[7].toInt() and 0xFF) shl 8) or
-                (hash[8].toInt() and 0xFF)
-            deviceKey = String.format(Locale.ROOT, "%06d", (keyInt % 900000) + 100000)
+            val codes = codesFor(seed)
+            virtualMac = codes.first
+            activationCode = codes.second
+            deviceKey = codes.third
 
             prefs.edit()
                 .putString(KEY_INSTALLATION_ID, installationId)
                 .putString(KEY_VIRTUAL_MAC, virtualMac)
                 .putString(KEY_ACTIVATION_CODE, activationCode)
                 .putString(KEY_DEVICE_KEY, deviceKey)
-                .apply()
+                .commit()
         }
 
         val deviceType = detectDeviceType(context)
@@ -85,6 +76,25 @@ object VirtualMacManager {
             deviceModel = deviceModel,
             deviceType = deviceType
         )
+    }
+
+    /** MAC, code d'activation et clé appareil pour [seed]. Vérifié par IdentityTest. */
+    internal fun codesFor(seed: String): Triple<String, String, String> {
+        val hash = sha256Bytes(seed).map { it.toInt() and 0xFF }
+        fun sixDigits(from: Int) = ((hash[from] shl 16) or (hash[from + 1] shl 8) or hash[from + 2]) % 900000 + 100000
+        // 00:1A:79 : préfixe attendu par les portails Stalker.
+        val mac = String.format(Locale.ROOT, "00:1A:79:%02X:%02X:%02X", hash[0], hash[1], hash[2])
+        val code = sixDigits(3)
+        return Triple(mac, String.format(Locale.ROOT, "%d-%03d", code / 1000, code % 1000), sixDigits(6).toString())
+    }
+
+    private fun drmId(): String? = try {
+        val drm = MediaDrm(UUID(-0x121074568629b532L, -0x5c37d8232ae2de13L)) // Widevine
+        val id = drm.getPropertyByteArray(MediaDrm.PROPERTY_DEVICE_UNIQUE_ID).joinToString("") { "%02x".format(Locale.ROOT, it) }
+        @Suppress("DEPRECATION") drm.release()
+        id.ifEmpty { null }
+    } catch (_: Throwable) {
+        null
     }
 
     private fun detectDeviceType(context: Context): String {
