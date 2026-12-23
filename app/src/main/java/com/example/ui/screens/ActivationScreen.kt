@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.SoftText
+import com.example.core.i18n.tr
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -78,19 +80,19 @@ fun ActivationScreen(
     val hasEndDate = expiresAt > 0L && device?.subscriptionPlan != SubscriptionPlan.PERMANENT.name
 
     val title = when {
-        device == null -> if (isChecking) "Connexion au serveur…" else "Bienvenue"
-        isActive && isTrial -> "Essai gratuit : $daysLeft jour${if (daysLeft > 1) "s" else ""} restant${if (daysLeft > 1) "s" else ""}"
-        isActive -> "Application activée"
-        status == DeviceStatus.EXPIRED.name && isTrial -> "Essai gratuit terminé"
-        status == DeviceStatus.EXPIRED.name -> "Activation expirée"
-        status == DeviceStatus.BLOCKED.name -> "Appareil bloqué"
-        else -> "Activation nécessaire"
+        device == null -> if (isChecking) tr("Connexion au serveur…") else tr("Bienvenue")
+        isActive && isTrial -> if (daysLeft > 1) tr("Essai gratuit : %1 jours restants", daysLeft) else tr("Essai gratuit : %1 jour restant", daysLeft)
+        isActive -> tr("Application activée")
+        status == DeviceStatus.EXPIRED.name && isTrial -> tr("Essai gratuit terminé")
+        status == DeviceStatus.EXPIRED.name -> tr("Activation expirée")
+        status == DeviceStatus.BLOCKED.name -> tr("Appareil bloqué")
+        else -> tr("Activation nécessaire")
     }
     val help = when {
-        device == null -> "Vérifiez la connexion Internet, puis choisissez Refresh."
-        isActive -> "Choisissez Refresh pour entrer dans l'application."
-        status == DeviceStatus.BLOCKED.name -> "Contactez votre revendeur en lui donnant l'adresse MAC."
-        else -> "Pour continuer, envoyez l'adresse MAC à votre revendeur. Après l'activation, choisissez Refresh."
+        device == null -> tr("Vérifiez la connexion Internet, puis choisissez Refresh.")
+        isActive -> tr("Choisissez Refresh pour entrer dans l'application.")
+        status == DeviceStatus.BLOCKED.name -> tr("Contactez votre revendeur en lui donnant l'adresse MAC.")
+        else -> tr("Pour continuer, envoyez l'adresse MAC à votre revendeur. Après l'activation, choisissez Refresh.")
     }
 
     BoxWithConstraints(
@@ -132,12 +134,12 @@ fun ActivationScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(help, color = SoftText, fontSize = if (compact) 13.sp else 17.sp, lineHeight = if (compact) 17.sp else 23.sp)
-                    InfoRow("Adresse MAC", identity.virtualMac, compact, important = true)
-                    InfoRow("Code (clé appareil)", identity.deviceKey, compact, important = true)
-                    InfoRow("Statut", if (isActive && isTrial) "Essai gratuit" else DeviceStatus.entries.find { it.name == status }?.label ?: status, compact)
-                    if (hasEndDate) InfoRow(if (isActive) "Valable jusqu'au" else "Terminé le", SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(expiresAt)), compact)
-                    InfoRow("Appareil", identity.deviceModel, compact)
-                    InfoRow("Serveur", serverStatus, compact)
+                    InfoRow(tr("Adresse MAC"), identity.virtualMac, compact, important = true)
+                    InfoRow(tr("Code (clé appareil)"), identity.deviceKey, compact, important = true)
+                    InfoRow(tr("Statut"), if (isActive && isTrial) tr("Essai gratuit") else DeviceStatus.entries.find { it.name == status }?.let { tr(it.label) } ?: status, compact)
+                    if (hasEndDate) InfoRow(if (isActive) tr("Valable jusqu'au") else tr("Terminé le"), SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(expiresAt)), compact)
+                    InfoRow(tr("Appareil"), identity.deviceModel, compact)
+                    InfoRow(tr("Serveur"), tr(serverStatus), compact)
                 }
 
                 Column(
@@ -155,8 +157,8 @@ fun ActivationScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color.White)
                             .padding(6.dp)
-                    ) { Image(qrCode, contentDescription = "QR code pour ajouter une playlist", modifier = Modifier.size(if (compact) 116.dp else 196.dp)) }
-                    Text("Ajoutez votre playlist en scannant ce code ou sur :", color = SoftText, fontSize = if (compact) 11.sp else 15.sp, lineHeight = if (compact) 15.sp else 20.sp, textAlign = TextAlign.Center)
+                    ) { Image(qrCode, contentDescription = tr("QR code pour ajouter une playlist"), modifier = Modifier.size(if (compact) 116.dp else 196.dp)) }
+                    Text(tr("Ajoutez votre playlist en scannant ce code ou sur :"), color = SoftText, fontSize = if (compact) 11.sp else 15.sp, lineHeight = if (compact) 15.sp else 20.sp, textAlign = TextAlign.Center)
                     Text(
                         BuildConfig.CLIENT_SITE_URL.removePrefix("https://"),
                         color = OrientGold, fontSize = if (compact) 11.sp else 15.sp, lineHeight = if (compact) 15.sp else 20.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center
@@ -166,7 +168,7 @@ fun ActivationScreen(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
                 PillButton(
-                    if (isChecking) "Vérification…" else "Refresh", Icons.Default.Refresh, primary = true,
+                    if (isChecking) tr("Vérification…") else "Refresh", Icons.Default.Refresh, primary = true,
                     modifier = Modifier.width(210.dp).focusRequester(refreshFocus).testTag("activation_refresh"), onClick = onRefresh
                 )
                 PillButton("Exit", Icons.AutoMirrored.Filled.ExitToApp, primary = false, modifier = Modifier.width(210.dp).testTag("activation_exit"), onClick = onExit)

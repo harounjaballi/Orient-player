@@ -1,5 +1,17 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.VioletLight
+import com.example.ui.theme.Violet
+import com.example.ui.theme.SoftText
+import com.example.ui.theme.SelectedEnd
+import com.example.ui.theme.SelectedBorder
+import com.example.ui.theme.SelectedBlue
+import com.example.ui.theme.ScrollBlue
+import com.example.ui.theme.ProgramStart
+import com.example.ui.theme.ProgramEnd
+import com.example.ui.theme.LogoBox
+import com.example.ui.theme.LineBlue
+import com.example.core.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -170,7 +182,7 @@ fun LiveTvScreen(
                         .fillMaxSize()
                         .panel(),
                     contentAlignment = Alignment.Center
-                ) { Label("Choisissez une chaîne", 14.sp, color = SoftText) }
+                ) { Label(tr("Choisissez une chaîne"), 14.sp, color = SoftText) }
             } else {
                 OrientMiniPlayerPreview(
                     streamUrl = selectedChannel.streamUrl,
@@ -191,18 +203,18 @@ fun LiveTvScreen(
     if (pendingLockedChannel != null) {
         AlertDialog(
             onDismissRequest = { pendingLockedChannel = null },
-            title = { Text("Contrôle Parental ORIENT PLAYER") },
+            title = { Text(tr("Contrôle parental")) },
             text = {
                 Column {
                     Text(
-                        text = "Entrez le code PIN à 4 chiffres pour déverrouiller « ${pendingLockedChannel?.name} » (PIN par défaut : 0000).",
+                        text = tr("Entrez le code PIN à 4 chiffres pour déverrouiller « %1 » (PIN par défaut : 0000).", pendingLockedChannel?.name),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
                         value = pinInput,
                         onValueChange = { if (it.length <= 4) pinInput = it },
-                        label = { Text("Code PIN Parental") },
+                        label = { Text(tr("Code PIN Parental")) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         isError = pinError,
@@ -213,7 +225,7 @@ fun LiveTvScreen(
                     if (pinError) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Code PIN incorrect. Veuillez réessayer.",
+                            text = tr("Code PIN incorrect. Veuillez réessayer."),
                             color = OrientCoralRed,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -235,12 +247,12 @@ fun LiveTvScreen(
                     },
                     modifier = Modifier.testTag("parental_pin_confirm_button")
                 ) {
-                    Text("Déverrouiller")
+                    Text(tr("Déverrouiller"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingLockedChannel = null }) {
-                    Text("Annuler")
+                    Text(tr("Annuler"))
                 }
             }
         )
@@ -269,7 +281,7 @@ private fun ChannelPanel(
     }
 
     if (channels.isEmpty()) {
-        EmptyCatalog(hasPlaylist, isImporting, "Aucune chaîne ici", onAddPlaylist, modifier)
+        EmptyCatalog(hasPlaylist, isImporting, tr("Aucune chaîne ici"), onAddPlaylist, modifier)
         return
     }
 
@@ -287,7 +299,7 @@ private fun ChannelPanel(
                     val barHeight = (size.height * shown / info.totalItemsCount).coerceAtLeast(28.dp.toPx())
                     val progress = listState.firstVisibleItemIndex.toFloat() / (info.totalItemsCount - shown).coerceAtLeast(1)
                     drawRoundRect(
-                        color = Color(0xFF6E86E8),
+                        color = ScrollBlue,
                         topLeft = Offset(size.width - 5.dp.toPx(), (size.height - barHeight) * progress.coerceIn(0f, 1f)),
                         size = Size(3.dp.toPx(), barHeight),
                         cornerRadius = CornerRadius(2.dp.toPx())
@@ -323,8 +335,8 @@ internal fun ChannelRow(
                 .then(
                     if (selected) Modifier
                         .clip(PanelShape)
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF12389B), Color(0xFF0B1F63))))
-                        .border(2.dp, Color(0xFF55B4FF), PanelShape)
+                        .background(Brush.horizontalGradient(listOf(SelectedBlue, SelectedEnd)))
+                        .border(2.dp, SelectedBorder, PanelShape)
                     else Modifier
                 )
                 .tvClickable(PanelShape, onClick = onClick)
@@ -336,7 +348,7 @@ internal fun ChannelRow(
             ChannelLogo(channel, width = 40.dp, height = 26.dp)
             Spacer(modifier = Modifier.width(9.dp))
             Label(channel.name, 13.sp, if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
-            if (locked) Icon(Icons.Default.Lock, "Verrouillée", tint = OrientCoralRed, modifier = Modifier.size(16.dp))
+            if (locked) Icon(Icons.Default.Lock, tr("Verrouillée"), tint = OrientCoralRed, modifier = Modifier.size(16.dp))
             if (selected) Icon(Icons.Default.PlayArrow, null, tint = VioletLight, modifier = Modifier.size(22.dp))
             Box(
                 contentAlignment = Alignment.Center,
@@ -359,7 +371,7 @@ private fun ChannelLogo(channel: LiveChannelEntity, width: Dp, height: Dp) {
         modifier = Modifier
             .size(width, height)
             .clip(RoundedCornerShape(5.dp))
-            .then(if (loaded) Modifier else Modifier.background(Color(0xFF1B2C72)))
+            .then(if (loaded) Modifier else Modifier.background(LogoBox))
     ) {
         if (!loaded) Label(channel.name.filter { it.isLetterOrDigit() }.take(3).uppercase(), 10.sp, FontWeight.Bold, SoftText)
         if (channel.logoUrl.isNotEmpty()) {
@@ -391,7 +403,7 @@ private fun CurrentProgramCard(channel: LiveChannelEntity) {
             modifier = Modifier
                 .size(68.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF5B21C9), Color(0xFF36108A))))
+                .background(Brush.verticalGradient(listOf(ProgramStart, ProgramEnd)))
                 .padding(6.dp)
         ) { ChannelLogo(channel, width = 56.dp, height = 56.dp) }
         Spacer(modifier = Modifier.width(14.dp))
@@ -419,7 +431,7 @@ private fun CurrentProgramCard(channel: LiveChannelEntity) {
                     Label("+" + formatMinutes((total * (1 - channel.currentProgramProgress)).toInt()), 13.sp)
                 }
             }
-            val detail = if (hasProgram) channel.currentProgramDesc else "Guide TV non disponible pour cette chaîne"
+            val detail = if (hasProgram) channel.currentProgramDesc else tr("Guide TV non disponible pour cette chaîne")
             if (detail.isNotEmpty()) Label(detail, 12.sp, color = SoftText)
         }
     }
@@ -441,7 +453,7 @@ private fun NextProgramCard(channel: LiveChannelEntity) {
         Icon(Icons.Default.Schedule, contentDescription = null, tint = SoftText, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Label("Prochain programme :", 10.sp, color = SoftText)
+            Label(tr("Prochain programme :"), 10.sp, color = SoftText)
             Label("$start    ${channel.nextProgramTitle}", 12.sp, FontWeight.Medium)
         }
         if (end.isNotEmpty()) {
@@ -453,7 +465,7 @@ private fun NextProgramCard(channel: LiveChannelEntity) {
             )
             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = SoftText, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Label("Durée : ${formatMinutes(minutesBetween(start, end))}", 12.sp)
+            Label(tr("Durée : %1", formatMinutes(minutesBetween(start, end))), 12.sp)
         }
     }
 }
@@ -478,12 +490,12 @@ private fun RowScope.CommandBar(
     onFullscreen: (LiveChannelEntity) -> Unit
 ) {
     MenuCommand(onOpenMenu)
-    OkCommand("Sélectionner") { selectedChannel?.let(onFullscreen) }
+    OkCommand(tr("Sélectionner")) { selectedChannel?.let(onFullscreen) }
     BackCommand(onBack)
-    Command("Chaîne +", { onZapChannel(1) }) { CommandBadge { Label("CH+", 10.sp, FontWeight.Bold) } }
-    Command("Chaîne -", { onZapChannel(-1) }) { CommandBadge { Label("CH-", 10.sp, FontWeight.Bold) } }
+    Command(tr("Chaîne +"), { onZapChannel(1) }) { CommandBadge { Label("CH+", 10.sp, FontWeight.Bold) } }
+    Command(tr("Chaîne -"), { onZapChannel(-1) }) { CommandBadge { Label("CH-", 10.sp, FontWeight.Bold) } }
     FavoriteCommand(selectedChannel?.isFavorite == true) { selectedChannel?.let(onToggleFavorite) }
-    Command("Plein écran", { selectedChannel?.let(onFullscreen) }) {
+    Command(tr("Plein écran"), { selectedChannel?.let(onFullscreen) }) {
         Icon(Icons.Default.Fullscreen, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }

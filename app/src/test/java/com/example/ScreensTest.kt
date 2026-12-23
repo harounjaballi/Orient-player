@@ -1,5 +1,13 @@
 package com.example
 
+import com.example.ui.viewmodel.AppLanguage
+import com.example.ui.theme.OrientThemeStyle
+import com.example.core.i18n.TRANSLATIONS
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsNode
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -130,6 +138,77 @@ class ScreensTest {
     @Test
     @Config(sdk = [34], qualifiers = "w640dp-h360dp-land-xhdpi")
     fun essaiSurPetitTelephone() = essai("telephone_activation")
+
+    @Test
+    fun toutEstTraduit() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.recommendedItems.value.isNotEmpty() }
+        val oublis = mutableListOf<String>()
+        for (language in listOf(AppLanguage.EN, AppLanguage.AR)) {
+            rule.runOnUiThread { viewModel.setAppLanguage(language); viewModel.dismissBannerMessage() }
+            for (tab in OrientNavTab.entries) {
+                rule.runOnUiThread { viewModel.selectTab(tab) }
+                rule.waitForIdle()
+                capture("${language.code}_${tab.name.lowercase()}")
+                // Un texte affiché identique au français alors que sa traduction diffère n'est pas branché.
+                oublis += textes().filter { text -> TRANSLATIONS[text]?.let { (if (language == AppLanguage.EN) it.first else it.second) != text } == true }
+                    .map { "${language.code} $tab : $it" }
+            }
+        }
+        assertEquals(emptyList<String>(), oublis)
+    }
+
+    @Test
+    fun chaqueThemeChangeLesEcrans() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.selectedChannel.value != null }
+        for (tab in listOf(OrientNavTab.HOME_HUB, OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.SETTINGS)) {
+            val images = OrientThemeStyle.entries.map { style ->
+                rule.runOnUiThread { viewModel.setThemeStyle(style); viewModel.selectTab(tab) }
+                rule.waitForIdle()
+                capture("theme_${style.name.lowercase()}_${tab.name.lowercase()}")
+                File("build/captures/theme_${style.name.lowercase()}_${tab.name.lowercase()}.png").readBytes().toList()
+            }
+            assertEquals("Thèmes identiques sur $tab", images.size, images.distinct().size)
+        }
+    }
+
+    @Test
+    fun changerDePlaylistDepuisLAccueil() {
+        val dao = OrientDatabase.getInstance(rule.activity).orientDao()
+        val ids = runBlocking {
+            listOf("Salon" to 3, "Chambre" to 5).map { (name, count) ->
+                val id = dao.insertPlaylist(PlaylistConfigEntity(deviceMac = "", name = name, protocol = "M3U", serverUrl = "http://127.0.0.1:1/$name", channelCount = count, lastUpdatedMillis = System.currentTimeMillis()))
+                dao.replacePlaylistContent(id, (1..count).map { LiveChannelEntity(playlistId = id, channelNumber = it, name = "$name $it", category = "Sports", logoUrl = "", streamUrl = "http://127.0.0.1:1/$name$it") }, emptyList(), emptyList())
+                id
+            }
+        }
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.channels.value.size == 8 && viewModel.playlists.value.size == 2 }
+        rule.onNodeWithTag("home_choose_playlist").performClick()
+        rule.onNodeWithTag("choose_playlist_${ids[1]}").performClick()
+        waitFor { viewModel.channels.value.size == 5 && viewModel.selectedChannel.value?.name == "Chambre 1" }
+        rule.onNodeWithText("Chambre").assertExists()
+        capture("accueil_playlist")
+        rule.runOnUiThread { viewModel.deletePlaylist(viewModel.playlists.value.last()) }
+        waitFor { viewModel.activePlaylistId.value == OrientViewModel.ALL_PLAYLISTS && viewModel.channels.value.size == 3 }
+    }
+
+    private fun textes(): List<String> {
+        val found = mutableListOf<String>()
+        fun visit(node: SemanticsNode) {
+            node.config.getOrNull(SemanticsProperties.Text)?.forEach { found += it.text }
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.let { found += it }
+            node.children.forEach(::visit)
+        }
+        visit(rule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+        return found
+    }
 
     private fun essai(prefix: String) {
         val identity = VirtualMacManager.getOrCreateDeviceIdentity(rule.activity)

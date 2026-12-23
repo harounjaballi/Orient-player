@@ -1,5 +1,8 @@
 package com.example.ui.viewmodel
 
+import com.example.ui.theme.OrientColors
+import com.example.core.i18n.AppText
+import com.example.core.i18n.tr
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -219,6 +222,32 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     val playlists: StateFlow<List<PlaylistConfigEntity>> = repository.allPlaylists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val _activePlaylistId = MutableStateFlow(prefs.getLong(KEY_ACTIVE_PLAYLIST, ALL_PLAYLISTS))
+
+    /** Playlist affichée dans toute l'app ; [ALL_PLAYLISTS] les réunit, aussi quand la playlist choisie a été supprimée. */
+    val activePlaylistId: StateFlow<Long> = combine(_activePlaylistId, repository.allPlaylists) { id, list ->
+        if (list.any { it.id == id }) id else ALL_PLAYLISTS
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, _activePlaylistId.value)
+
+    fun selectPlaylist(id: Long) {
+        _activePlaylistId.value = id
+        prefs.edit().putLong(KEY_ACTIVE_PLAYLIST, id).apply()
+        // Les catégories et les fiches ouvertes appartiennent à l'ancienne playlist.
+        _selectedLiveCategory.value = "Toutes"
+        _selectedMovieCategory.value = "Tous"
+        _selectedSeriesCategory.value = "Toutes"
+        _selectedMovieDetail.value = null
+        openSeriesDetail(null)
+    }
+
+    /** Une nouvelle playlist est affichée aussitôt, sauf si l'utilisateur les regarde toutes ensemble. */
+    private fun showNewPlaylist(id: Long) {
+        if (activePlaylistId.value != ALL_PLAYLISTS) selectPlaylist(id)
+    }
+
+    private fun <T> Flow<List<T>>.ofActivePlaylist(playlistOf: (T) -> Long): Flow<List<T>> =
+        combine(this, activePlaylistId) { list, id -> if (id == ALL_PLAYLISTS) list else list.filter { playlistOf(it) == id } }
+
     private val hideAdult: Flow<Boolean> = combine(_parentalEnabled, _isAdultUnlockedSession) { enabled, unlocked ->
         enabled && !unlocked
     }.distinctUntilChanged()
@@ -228,7 +257,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Toutes les chaînes, avec leur programme en cours. Les chaînes adultes y sont marquées, pas retirées. */
-    val channels: StateFlow<List<LiveChannelEntity>> = combine(repository.allChannels, epgByChannel) { list, epg ->
+    val channels: StateFlow<List<LiveChannelEntity>> = combine(repository.allChannels.ofActivePlaylist { it.playlistId }, epgByChannel) { list, epg ->
         val now = System.currentTimeMillis()
         if (epg.isEmpty()) list else list.map { it.withPrograms(epg[it.epgKey], now) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -238,11 +267,11 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         if (hide) list.filterNot { it.isAdult } else list
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val movies: StateFlow<List<VodMovieEntity>> = combine(repository.allMovies, hideAdult) { list, hide ->
+    val movies: StateFlow<List<VodMovieEntity>> = combine(repository.allMovies.ofActivePlaylist { it.playlistId }, hideAdult) { list, hide ->
         if (hide) list.filterNot { it.isAdult } else list
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val seriesList: StateFlow<List<SeriesEntity>> = combine(repository.allSeries, hideAdult) { list, hide ->
+    val seriesList: StateFlow<List<SeriesEntity>> = combine(repository.allSeries.ofActivePlaylist { it.playlistId }, hideAdult) { list, hide ->
         if (hide) list.filterNot { it.isAdult } else list
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -260,7 +289,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         val recentSeries = series.asReversed().asSequence().filter { it.posterUrl.isNotEmpty() }.take(6).toList()
         inProgress.map { it.toRecommendation("Reprendre") } +
             recentMovies.map { it.toRecommendation("Film") } +
-            recentSeries.map { RecommendedMediaItem("s${it.id}", it.title, "Série", it.posterUrl, series = it) }
+            recentSeries.map { RecommendedMediaItem("s${it.id}", it.title, tr("Série"), it.posterUrl, series = it) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var catchUpJob: Job? = null
@@ -268,6 +297,8 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     private var settledJob: Job? = null
 
     init {
+        AppText.language = _language.value.code
+        OrientColors.palette = _themeStyle.value.palette
         viewModelScope.launch {
             while (true) {
                 sync(forceRefresh = false)
@@ -338,10 +369,10 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     fun loadRadios() {
         if (_radioStations.value.isNotEmpty()) return
         viewModelScope.launch {
-            _radiosMessage.value = "Chargement des radios…"
+            _radiosMessage.value = tr("Chargement des radios…")
             val localCountry = Locale.getDefault().country.takeIf { it.length == 2 }
             _radioStations.value = RadioService.fetchStations(listOfNotNull("TN", localCountry, "FR"))
-            if (_radioStations.value.isEmpty()) _radiosMessage.value = "Radios indisponibles. Vérifiez la connexion Internet."
+            if (_radioStations.value.isEmpty()) _radiosMessage.value = tr("Radios indisponibles. Vérifiez la connexion Internet.")
         }
     }
 
@@ -473,7 +504,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         episodesJob?.cancel()
         if (series == null) return
         episodesJob = viewModelScope.launch {
-            _episodesMessage.value = "Chargement des épisodes…"
+            _episodesMessage.value = tr("Chargement des épisodes…")
             _episodesMessage.value = repository.loadEpisodes(series).orEmpty()
         }
     }
@@ -514,15 +545,15 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     fun selectCatchUpChannel(channel: LiveChannelEntity) {
         _catchUpChannel.value = channel
         _catchUpPrograms.value = emptyList()
-        _catchUpMessage.value = "Chargement des replays…"
+        _catchUpMessage.value = tr("Chargement des replays…")
         catchUpJob?.cancel()
         catchUpJob = viewModelScope.launch {
             repository.loadCatchUp(channel).fold(
                 onSuccess = {
                     _catchUpPrograms.value = it
-                    _catchUpMessage.value = if (it.isEmpty()) "Aucun replay disponible sur cette chaîne" else ""
+                    _catchUpMessage.value = if (it.isEmpty()) tr("Aucun replay disponible sur cette chaîne") else ""
                 },
-                onFailure = { _catchUpMessage.value = "Replays indisponibles : ${it.localizedMessage}" }
+                onFailure = { _catchUpMessage.value = tr("Replays indisponibles : %1", it.localizedMessage) }
             )
         }
     }
@@ -581,33 +612,33 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     fun syncNow() {
         if (_isRefreshing.value) return
         viewModelScope.launch {
-            _statusBannerMessage.value = "Mise à jour en cours…"
+            _statusBannerMessage.value = tr("Mise à jour en cours…")
             val messages = sync(forceRefresh = true)
-            _statusBannerMessage.value = (listOf(_serverStatus.value) + messages).joinToString("\n")
+            _statusBannerMessage.value = (listOf(tr(_serverStatus.value)) + messages).joinToString("\n")
         }
     }
 
     fun addPlaylist(name: String, protocol: PlaylistProtocol, serverUrl: String, username: String, password: String, stalkerMac: String) {
         viewModelScope.launch {
-            _statusBannerMessage.value = "Téléchargement de la playlist en cours…"
+            _statusBannerMessage.value = tr("Téléchargement de la playlist en cours…")
             _statusBannerMessage.value =
-                repository.addPlaylist(_deviceIdentity.value, name, protocol, serverUrl, username, password, stalkerMac)
+                repository.addPlaylist(_deviceIdentity.value, name, protocol, serverUrl, username, password, stalkerMac, ::showNewPlaylist)
         }
     }
 
     fun importM3uFile(uri: Uri) {
         viewModelScope.launch {
-            _statusBannerMessage.value = "Import du fichier en cours…"
-            _statusBannerMessage.value = repository.importLocalM3u(_deviceIdentity.value, uri, "")
+            _statusBannerMessage.value = tr("Import du fichier en cours…")
+            _statusBannerMessage.value = repository.importLocalM3u(_deviceIdentity.value, uri, "", ::showNewPlaylist)
         }
     }
 
     fun deletePlaylist(playlist: PlaylistConfigEntity) {
         viewModelScope.launch {
             _statusBannerMessage.value = if (repository.deletePlaylist(_deviceIdentity.value, playlist)) {
-                "Playlist « ${playlist.name} » supprimée"
+                tr("Playlist « %1 » supprimée", playlist.name)
             } else {
-                "Suppression impossible : serveur injoignable. Réessayez plus tard."
+                tr("Suppression impossible : serveur injoignable. Réessayez plus tard.")
             }
         }
     }
@@ -615,13 +646,15 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     // --- SETTINGS & PARENTAL CONTROL ---
     fun setThemeStyle(style: OrientThemeStyle) {
         _themeStyle.value = style
+        OrientColors.palette = style.palette
         prefs.edit().putString("theme_style", style.name).apply()
     }
 
     fun setAppLanguage(lang: AppLanguage) {
         _language.value = lang
+        AppText.language = lang.code
         prefs.edit().putString("app_lang", lang.code).apply()
-        _statusBannerMessage.value = "Langue définie sur : ${lang.label}"
+        _statusBannerMessage.value = tr("Langue définie sur : %1", lang.label)
     }
 
     fun setAutoUpdatePlaylist(enabled: Boolean) {
@@ -633,7 +666,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         val match = inputPin == _parentalPin.value
         if (match) {
             _isAdultUnlockedSession.value = true
-            _statusBannerMessage.value = "Contrôle parental déverrouillé pour cette session"
+            _statusBannerMessage.value = tr("Contrôle parental déverrouillé pour cette session")
         }
         return match
     }
@@ -641,12 +674,12 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     /** Toute modification exige le code actuel. [newPin] vide : le code ne change pas. */
     fun updateParentalControl(enabled: Boolean, currentPin: String, newPin: String) {
         if (currentPin != _parentalPin.value) {
-            _statusBannerMessage.value = "Code PIN actuel incorrect"
+            _statusBannerMessage.value = tr("Code PIN actuel incorrect")
             return
         }
         if (newPin.isNotEmpty()) {
             if (newPin.length != 4 || !newPin.all { it.isDigit() }) {
-                _statusBannerMessage.value = "Le nouveau code PIN doit contenir 4 chiffres"
+                _statusBannerMessage.value = tr("Le nouveau code PIN doit contenir 4 chiffres")
                 return
             }
             _parentalPin.value = newPin
@@ -655,13 +688,13 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         _parentalEnabled.value = enabled
         prefs.edit().putBoolean("parental_enabled", enabled).apply()
         if (enabled) _isAdultUnlockedSession.value = false
-        _statusBannerMessage.value = "Contrôle parental mis à jour"
+        _statusBannerMessage.value = tr("Contrôle parental mis à jour")
     }
 
     fun clearCache() {
         viewModelScope.launch {
             _cacheSizeLabel.value = repository.clearAppCache()
-            _statusBannerMessage.value = "Cache vidéo, images et EPG nettoyé avec succès"
+            _statusBannerMessage.value = tr("Cache vidéo, images et EPG nettoyé avec succès")
         }
     }
 
@@ -669,7 +702,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.resetContent()
             _isAdultUnlockedSession.value = false
-            _statusBannerMessage.value = "Contenu réinitialisé"
+            _statusBannerMessage.value = tr("Contenu réinitialisé")
             sync(forceRefresh = false)
         }
     }
@@ -678,8 +711,8 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         RecommendedMediaItem("m$id", title, badge, posterUrl, movie = this)
 
     private fun LiveChannelEntity.liveSubtitle() =
-        if (currentProgramTitle.isEmpty()) "EN DIRECT • $category"
-        else "EN DIRECT • $currentProgramTitle ($currentProgramStart - $currentProgramEnd)"
+        if (currentProgramTitle.isEmpty()) tr("EN DIRECT • %1", category)
+        else tr("EN DIRECT • %1 (%2 - %3)", currentProgramTitle, currentProgramStart, currentProgramEnd)
 
     private fun LiveChannelEntity.withPrograms(programs: List<EpgProgramEntity>?, now: Long): LiveChannelEntity {
         if (programs == null) return this
@@ -698,13 +731,15 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    private companion object {
-        const val KEY_ACTIVATION_SEEN = "activation_seen"
-        const val CHANNEL_SETTLE_MS = 1_200L
-        const val CLOCK_INTERVAL_MS = 2 * 60_000L
-        const val SYNC_INTERVAL_MS = 15 * 60_000L
-        const val EPG_WINDOW_MS = 5 * 3_600_000L
-        const val PLAYLIST_MAX_AGE_MS = 24 * 3_600_000L
-        const val NEVER_UPDATED_ONLY = Long.MAX_VALUE / 2
+    companion object {
+        const val ALL_PLAYLISTS = 0L
+        private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
+        private const val KEY_ACTIVATION_SEEN = "activation_seen"
+        private const val CHANNEL_SETTLE_MS = 1_200L
+        private const val CLOCK_INTERVAL_MS = 2 * 60_000L
+        private const val SYNC_INTERVAL_MS = 15 * 60_000L
+        private const val EPG_WINDOW_MS = 5 * 3_600_000L
+        private const val PLAYLIST_MAX_AGE_MS = 24 * 3_600_000L
+        private const val NEVER_UPDATED_ONLY = Long.MAX_VALUE / 2
     }
 }

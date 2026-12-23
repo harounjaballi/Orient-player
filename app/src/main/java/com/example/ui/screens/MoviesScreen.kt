@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.SoftText
+import com.example.core.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -104,7 +106,7 @@ fun MoviesScreen(
         onSelectTab = onSelectTab,
         commands = {
             MenuCommand(onOpenMenu)
-            OkCommand("Regarder") { current?.let { onPlayMovie(it, true) } }
+            OkCommand(tr("Regarder")) { current?.let { onPlayMovie(it, true) } }
             BackCommand { onSelectTab(OrientNavTab.HOME_HUB) }
             FavoriteCommand(current?.isFavorite == true) { current?.let(onToggleFavorite) }
         }
@@ -122,7 +124,7 @@ fun MoviesScreen(
             if (showPromo) PromoCard()
         }
         if (posters.isEmpty()) {
-            EmptyCatalog(movies.isNotEmpty(), isImporting, "Aucun film ici", { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
+            EmptyCatalog(movies.isNotEmpty(), isImporting, tr("Aucun film ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
         } else {
             PosterGrid(
                 posters = posters,
@@ -134,7 +136,7 @@ fun MoviesScreen(
                 modifier = Modifier.weight(0.425f)
             )
         }
-        if (current == null) EmptyPanel("Choisissez un film", Modifier.weight(0.36f))
+        if (current == null) EmptyPanel(tr("Choisissez un film"), Modifier.weight(0.36f))
         else MoviePanel(current, onPlayMovie, onToggleFavorite, Modifier.weight(0.36f))
     }
 }
@@ -187,7 +189,7 @@ private fun MoviePanel(
                 ProgressLine(movie.resumePositionMs.toFloat() / movie.totalDurationMs, Modifier.fillMaxWidth())
             }
             Text(
-                text = movie.description.ifEmpty { "Résumé non disponible" },
+                text = movie.description.ifEmpty { tr("Résumé non disponible") },
                 color = SoftText,
                 fontSize = 13.sp,
                 lineHeight = 18.sp
@@ -200,14 +202,14 @@ private fun MoviePanel(
         ) {
             val canResume = movie.resumePositionMs > 5_000L
             PillButton(
-                label = if (canResume) "Reprendre (${(movie.resumePositionMs / 60_000L).coerceAtLeast(1L)} min)" else "Regarder",
+                label = if (canResume) tr("Reprendre (%1 min)", (movie.resumePositionMs / 60_000L).coerceAtLeast(1L)) else tr("Regarder"),
                 icon = Icons.Default.PlayArrow,
                 primary = true,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("play_movie_button")
             ) { onPlayMovie(movie, true) }
-            if (canResume) PillButton("Début", Icons.Default.Replay, primary = false) { onPlayMovie(movie, false) }
+            if (canResume) PillButton(tr("Début"), Icons.Default.Replay, primary = false) { onPlayMovie(movie, false) }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -281,7 +283,7 @@ fun MoviePosterCard(
                     ) {
                         Icon(
                             imageVector = if (movie.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                            contentDescription = "Favori",
+                            contentDescription = tr("Favori"),
                             tint = if (movie.isFavorite) OrientGold else Color.White,
                             modifier = Modifier.size(16.dp)
                         )

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.core.i18n.tr
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -123,12 +124,12 @@ fun GlobalSearchScreen(
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { onSearchChange("") }) {
-                        Icon(Icons.Default.Clear, contentDescription = "Effacer", tint = Color.White)
+                        Icon(Icons.Default.Clear, contentDescription = tr("Effacer"), tint = Color.White)
                     }
                 }
             },
             placeholder = {
-                Text("Tapez le nom d'une chaîne TV, d'un film, d'une série ou d'une radio…")
+                Text(tr("Tapez le nom d'une chaîne TV, d'un film, d'une série ou d'une radio…"))
             },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
@@ -153,7 +154,7 @@ fun GlobalSearchScreen(
             if (matchedChannels.isNotEmpty()) {
                 item {
                     Text(
-                        text = "TV en direct (${matchedChannels.size})",
+                        text = tr("TV en direct (%1)", matchedChannels.size),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
@@ -208,7 +209,7 @@ fun GlobalSearchScreen(
             if (matchedMovies.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Films (${matchedMovies.size})",
+                        text = tr("Films (%1)", matchedMovies.size),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
@@ -231,7 +232,7 @@ fun GlobalSearchScreen(
             if (matchedSeries.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Séries (${matchedSeries.size})",
+                        text = tr("Séries (%1)", matchedSeries.size),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
@@ -254,7 +255,7 @@ fun GlobalSearchScreen(
             if (matchedRadios.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Radios (${matchedRadios.size})",
+                        text = tr("Radios (%1)", matchedRadios.size),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold

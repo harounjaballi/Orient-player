@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.VioletLight
+import com.example.core.i18n.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -81,7 +83,7 @@ fun FavoritesScreen(
         val area = Modifier.weight(0.785f)
         when (section) {
             CHANNELS -> if (favChannels.isEmpty()) {
-                EmptyPanel("Aucune chaîne favorite. Touchez l'étoile d'une chaîne pour l'ajouter ici.", area)
+                EmptyPanel(tr("Aucune chaîne favorite. Touchez l'étoile d'une chaîne pour l'ajouter ici."), area)
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(300.dp),
@@ -96,13 +98,13 @@ fun FavoritesScreen(
                 }
             }
 
-            SERIES -> FavoritePosters(favSeries, section, area, "Aucune série favorite. Touchez l'étoile d'une série pour l'ajouter ici.",
+            SERIES -> FavoritePosters(favSeries, section, area, tr("Aucune série favorite. Touchez l'étoile d'une série pour l'ajouter ici."),
                 { it.toPoster() }, { it.id }, onOpenSeries, onToggleSeriesFav)
 
-            MOVIES -> FavoritePosters(favMovies, section, area, "Aucun film favori. Touchez l'étoile d'un film pour l'ajouter ici.",
+            MOVIES -> FavoritePosters(favMovies, section, area, tr("Aucun film favori. Touchez l'étoile d'un film pour l'ajouter ici."),
                 { it.toPoster() }, { it.id }, onOpenMovie, onToggleMovieFav)
 
-            else -> FavoritePosters(inProgress, section, area, "Aucun film en cours de lecture.",
+            else -> FavoritePosters(inProgress, section, area, tr("Aucun film en cours de lecture."),
                 { it.toPoster() }, { it.id }, onOpenMovie, onToggleMovieFav)
         }
     }

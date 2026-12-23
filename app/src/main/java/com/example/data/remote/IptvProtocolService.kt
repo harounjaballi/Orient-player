@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.core.i18n.tr
 import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
@@ -59,24 +60,24 @@ object IptvProtocolService {
                 else -> fetchM3u(playlist)
             }
             if (catalog.channels.isEmpty() && catalog.movies.isEmpty() && catalog.series.isEmpty()) {
-                Result.failure(Exception("Le serveur a répondu, mais la playlist est vide"))
+                Result.failure(Exception(tr("Le serveur a répondu, mais la playlist est vide")))
             } else {
                 Result.success(catalog)
             }
         } catch (e: Exception) {
             Result.failure(Exception(describeError(e), e))
         } catch (e: OutOfMemoryError) {
-            Result.failure(Exception("Playlist trop volumineuse pour la mémoire de cet appareil", e))
+            Result.failure(Exception(tr("Playlist trop volumineuse pour la mémoire de cet appareil"), e))
         }
     }
 
     private fun describeError(error: Exception): String = when (error) {
-        is UnknownHostException -> "Serveur introuvable. Vérifiez le lien et la connexion Internet"
-        is SocketTimeoutException -> "Le serveur met trop de temps à répondre"
-        is ConnectException -> "Connexion refusée par le serveur"
-        is SSLException -> "Connexion https impossible. Essayez avec http://"
-        is IllegalArgumentException -> "Lien incorrect"
-        else -> error.localizedMessage ?: "Erreur inconnue (${error.javaClass.simpleName})"
+        is UnknownHostException -> tr("Serveur introuvable. Vérifiez le lien et la connexion Internet")
+        is SocketTimeoutException -> tr("Le serveur met trop de temps à répondre")
+        is ConnectException -> tr("Connexion refusée par le serveur")
+        is SSLException -> tr("Connexion https impossible. Essayez avec http://")
+        is IllegalArgumentException -> tr("Lien incorrect")
+        else -> error.localizedMessage ?: tr("Erreur inconnue (%1)", error.javaClass.simpleName)
     }
 
     /** Corrige un lien saisi au clavier du téléphone : espaces, « Http:// » ou préfixe oublié. */
@@ -118,7 +119,7 @@ object IptvProtocolService {
                 },
                 playlist.id
             )
-            if (!hasM3uHeader) throw Exception("Ce lien ne renvoie pas une playlist M3U")
+            if (!hasM3uHeader) throw Exception(tr("Ce lien ne renvoie pas une playlist M3U"))
             parsed
         }
 
@@ -204,9 +205,9 @@ object IptvProtocolService {
 
     private fun fetchXtream(playlist: PlaylistConfigEntity): ParsedPlaylistData {
         val account = getJson(xtreamUrl(playlist, null)).optJSONObject("user_info")
-        if (account == null || account.optString("auth", "1") == "0") throw Exception("Identifiants Xtream refusés")
+        if (account == null || account.optString("auth", "1") == "0") throw Exception(tr("Identifiants Xtream refusés"))
         val status = account.optString("status", "Active")
-        if (!status.equals("Active", ignoreCase = true)) throw Exception("Compte Xtream non actif : $status")
+        if (!status.equals("Active", ignoreCase = true)) throw Exception(tr("Compte Xtream non actif : %1", status))
 
         val base = baseUrl(playlist)
         val credentials = "${playlist.username}/${playlist.password}"
@@ -216,7 +217,7 @@ object IptvProtocolService {
         xtreamList(playlist, "get_live_streams") { index, item ->
             val streamId = item["stream_id"] ?: return@xtreamList
             val name = item["name"].orEmpty().ifBlank { "Chaîne $streamId" }
-            val category = liveCategories[item["category_id"]] ?: "Autres"
+            val category = liveCategories[item["category_id"]] ?: tr("Autres")
             channels.add(
                 LiveChannelEntity(
                     playlistId = playlist.id,
@@ -239,7 +240,7 @@ object IptvProtocolService {
         xtreamList(playlist, "get_vod_streams") { _, item ->
             val streamId = item["stream_id"] ?: return@xtreamList
             val name = item["name"].orEmpty().ifBlank { "Film $streamId" }
-            val category = movieCategories[item["category_id"]] ?: "Autres"
+            val category = movieCategories[item["category_id"]] ?: tr("Autres")
             val poster = item["stream_icon"].orEmpty()
             movies.add(
                 VodMovieEntity(
@@ -259,7 +260,7 @@ object IptvProtocolService {
         xtreamList(playlist, "get_series") { _, item ->
             val seriesId = item["series_id"] ?: return@xtreamList
             val name = item["name"].orEmpty().ifBlank { "Série $seriesId" }
-            val category = seriesCategories[item["category_id"]] ?: "Autres"
+            val category = seriesCategories[item["category_id"]] ?: tr("Autres")
             val cover = item["cover"].orEmpty()
             series.add(
                 SeriesEntity(
@@ -317,7 +318,7 @@ object IptvProtocolService {
     private fun xtreamCategories(playlist: PlaylistConfigEntity, action: String): Map<String?, String> {
         val categories = HashMap<String?, String>()
         xtreamList(playlist, action) { _, item ->
-            categories[item["category_id"]] = item["category_name"].orEmpty().ifBlank { "Autres" }
+            categories[item["category_id"]] = item["category_name"].orEmpty().ifBlank { tr("Autres") }
         }
         return categories
     }
@@ -431,9 +432,9 @@ object IptvProtocolService {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
         return when (val days = Math.round((midnight(now) - midnight(time)) / 86_400_000.0).toInt()) {
-            0 -> "Aujourd'hui"
-            1 -> "Hier"
-            else -> "Il y a $days jours"
+            0 -> tr("Aujourd'hui")
+            1 -> tr("Hier")
+            else -> tr("Il y a %1 jours", days)
         }
     }
 
@@ -453,7 +454,7 @@ object IptvProtocolService {
         )
         val token = getJson("$endpoint?type=stb&action=handshake&token=&JsHttpRequest=1-xml", headers)
             .optJSONObject("js")?.optString("token").orEmpty()
-        if (token.isEmpty()) throw Exception("Portail Stalker : MAC ${playlist.stalkerMac} refusée")
+        if (token.isEmpty()) throw Exception(tr("Portail Stalker : MAC %1 refusée", playlist.stalkerMac))
         headers["Authorization"] = "Bearer $token"
 
         val genres = HashMap<String?, String>()
@@ -505,7 +506,7 @@ object IptvProtocolService {
         val request = Request.Builder().url(url.trim())
         headers.forEach { (name, value) -> request.header(name, value) }
         return httpClient.newCall(request.build()).execute().use { response ->
-            if (!response.isSuccessful) throw Exception("Le serveur a répondu avec l'erreur HTTP ${response.code}")
+            if (!response.isSuccessful) throw Exception(tr("Le serveur a répondu avec l'erreur HTTP %1", response.code))
             read(response)
         }
     }

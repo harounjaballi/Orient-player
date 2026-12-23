@@ -1,5 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import com.example.ui.viewmodel.OrientViewModel
+import com.example.ui.theme.SoftText
+import com.example.ui.theme.TileBlue
+import com.example.ui.theme.SelectedBlue
+import com.example.ui.theme.SelectedBorder
+import androidx.compose.material.icons.filled.CheckCircle
+import com.example.core.i18n.tr
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,12 +81,13 @@ fun PlaylistsScreen(
     clientSiteUrl: String,
     isRefreshing: Boolean,
     importingIds: Set<Long>,
-    onAdd: (name: String, protocol: PlaylistProtocol, serverUrl: String, username: String, password: String, stalkerMac: String) -> Unit,
+    activeId: Long,
+    onSelect: (Long) -> Unit,
+    onAdd: () -> Unit,
     onImportFile: (Uri) -> Unit,
     onRefresh: () -> Unit,
     onDelete: (PlaylistConfigEntity) -> Unit
 ) {
-    var showAddDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<PlaylistConfigEntity?>(null) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onImportFile(uri)
@@ -92,24 +103,24 @@ fun PlaylistsScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
-                    onClick = { showAddDialog = true },
+                    onClick = onAdd,
                     colors = ButtonDefaults.buttonColors(containerColor = OrientElectricBlue),
                     modifier = Modifier.testTag("add_playlist_btn")
                 ) {
-                    ButtonLabel(Icons.Default.Add, "Ajouter")
+                    ButtonLabel(Icons.Default.Add, tr("Ajouter"))
                 }
                 OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }) {
-                    ButtonLabel(Icons.Default.FolderOpen, "Fichier M3U")
+                    ButtonLabel(Icons.Default.FolderOpen, tr("Fichier M3U"))
                 }
                 OutlinedButton(onClick = onRefresh, enabled = !isRefreshing) {
-                    ButtonLabel(Icons.Default.Refresh, if (isRefreshing) "Mise à jour…" else "Actualiser")
+                    ButtonLabel(Icons.Default.Refresh, if (isRefreshing) tr("Mise à jour…") else tr("Actualiser"))
                 }
             }
         }
         if (clientSiteUrl.startsWith("https://")) {
             item {
                 Text(
-                    text = "Plus simple au clavier : ajoutez vos playlists depuis $clientSiteUrl avec votre adresse MAC et votre clé appareil.",
+                    text = tr("Plus simple au clavier : ajoutez vos playlists depuis %1 avec votre adresse MAC et votre clé appareil.", clientSiteUrl),
                     style = MaterialTheme.typography.bodySmall,
                     color = OrientTextSecondary
                 )
@@ -118,7 +129,7 @@ fun PlaylistsScreen(
         if (playlists.isEmpty()) {
             item {
                 Text(
-                    text = "Aucune playlist pour le moment. Ajoutez la vôtre pour voir vos chaînes, films et séries.",
+                    text = tr("Aucune playlist pour le moment. Ajoutez la vôtre pour voir vos chaînes, films et séries."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = OrientTextSecondary,
                     modifier = Modifier.padding(vertical = 16.dp)
@@ -126,24 +137,22 @@ fun PlaylistsScreen(
             }
         }
         items(playlists, key = { it.id }) { playlist ->
-            PlaylistCard(playlist = playlist, isImporting = playlist.id in importingIds, onDelete = { pendingDelete = playlist })
+            PlaylistCard(
+                playlist = playlist,
+                isActive = playlist.id == activeId,
+                isImporting = playlist.id in importingIds,
+                // Un second appui sur la playlist affichée revient à toutes les playlists.
+                onSelect = { onSelect(if (playlist.id == activeId) OrientViewModel.ALL_PLAYLISTS else playlist.id) },
+                onDelete = { pendingDelete = playlist }
+            )
         }
     }
 
-    if (showAddDialog) {
-        AddPlaylistDialog(
-            onDismiss = { showAddDialog = false },
-            onConfirm = { name, protocol, url, user, pass, mac ->
-                showAddDialog = false
-                onAdd(name, protocol, url, user, pass, mac)
-            }
-        )
-    }
     pendingDelete?.let { playlist ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("Supprimer « ${playlist.name} » ?") },
-            text = { Text("Ses chaînes, films, séries et favoris seront retirés de l'application.") },
+            title = { Text(tr("Supprimer « %1 » ?", playlist.name)) },
+            text = { Text(tr("Ses chaînes, films, séries et favoris seront retirés de l'application.")) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -151,9 +160,9 @@ fun PlaylistsScreen(
                         onDelete(playlist)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = OrientCoralRed)
-                ) { Text("Supprimer") }
+                ) { Text(tr("Supprimer")) }
             },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Annuler") } }
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text(tr("Annuler")) } }
         )
     }
 }
@@ -166,31 +175,33 @@ private fun ButtonLabel(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 }
 
 @Composable
-private fun PlaylistCard(playlist: PlaylistConfigEntity, isImporting: Boolean, onDelete: () -> Unit) {
+private fun PlaylistCard(playlist: PlaylistConfigEntity, isActive: Boolean, isImporting: Boolean, onSelect: () -> Unit, onDelete: () -> Unit) {
     val protocolLabel = PlaylistProtocol.entries.find { it.name == playlist.protocol }?.label ?: playlist.protocol
     val updated = if (playlist.lastUpdatedMillis > 0L) {
-        "Mise à jour le " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE).format(Date(playlist.lastUpdatedMillis))
+        tr("Mise à jour le %1", SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE).format(Date(playlist.lastUpdatedMillis)))
     } else {
-        "Pas encore importée"
+        tr("Pas encore importée")
     }
     Surface(
         color = OrientDeepNavy,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, OrientBorderBlue, RoundedCornerShape(16.dp))
+            .border(if (isActive) 2.dp else 1.dp, if (isActive) SelectedBorder else OrientBorderBlue, RoundedCornerShape(16.dp))
+            .tvClickable(RoundedCornerShape(16.dp), onClick = onSelect)
+            .testTag("playlist_card_${playlist.id}")
     ) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(playlist.name, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "$protocolLabel • ${playlist.channelCount} chaînes • ${playlist.vodCount} films • ${playlist.seriesCount} séries",
+                    text = tr("%1 • %2 chaînes • %3 films • %4 séries", protocolLabel, playlist.channelCount, playlist.vodCount, playlist.seriesCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = OrientTurquoise
                 )
                 if (isImporting) {
                     Text(
-                        text = "Téléchargement en cours… Cela peut prendre quelques minutes pour une grande playlist.",
+                        text = tr("Téléchargement en cours… Cela peut prendre quelques minutes pour une grande playlist."),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White
                     )
@@ -205,19 +216,79 @@ private fun PlaylistCard(playlist: PlaylistConfigEntity, isImporting: Boolean, o
                 } else {
                     Text(updated, style = MaterialTheme.typography.bodySmall, color = OrientTextSecondary)
                     if (playlist.lastError.isNotEmpty()) {
-                        Text("Erreur : ${playlist.lastError}", style = MaterialTheme.typography.bodySmall, color = OrientCoralRed)
+                        Text(tr("Erreur : %1", playlist.lastError), style = MaterialTheme.typography.bodySmall, color = OrientCoralRed)
                     }
                 }
             }
+            if (isActive) {
+                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SelectedBorder, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(tr("Affichée"), style = MaterialTheme.typography.bodySmall, color = SelectedBorder)
+                Spacer(modifier = Modifier.width(8.dp))
+            }
             if (!isImporting) IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_playlist_${playlist.id}")) {
-                Icon(Icons.Default.Delete, contentDescription = "Supprimer ${playlist.name}", tint = OrientCoralRed)
+                Icon(Icons.Default.Delete, contentDescription = tr("Supprimer %1", playlist.name), tint = OrientCoralRed)
             }
         }
     }
 }
 
+/** Choix de la playlist affichée, ouvert depuis l'accueil ou le menu. */
 @Composable
-private fun AddPlaylistDialog(
+internal fun PlaylistChooserDialog(
+    playlists: List<PlaylistConfigEntity>,
+    activeId: Long,
+    importingIds: Set<Long>,
+    onSelect: (Long) -> Unit,
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Choisissez la playlist à afficher")) },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    ChooserRow(tr("Toutes les playlists"), "", activeId == OrientViewModel.ALL_PLAYLISTS, "choose_playlist_all") {
+                        onSelect(OrientViewModel.ALL_PLAYLISTS)
+                    }
+                }
+                items(playlists, key = { it.id }) { playlist ->
+                    val detail = if (playlist.id in importingIds) tr("Téléchargement en cours…")
+                    else tr("%1 chaînes • %2 films • %3 séries", playlist.channelCount, playlist.vodCount, playlist.seriesCount)
+                    ChooserRow(playlist.name, detail, playlist.id == activeId, "choose_playlist_${playlist.id}") { onSelect(playlist.id) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onAdd) { Text(tr("Ajouter une playlist")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Annuler")) } }
+    )
+}
+
+@Composable
+private fun ChooserRow(title: String, detail: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) SelectedBlue else TileBlue)
+            .border(if (selected) 2.dp else 1.dp, if (selected) SelectedBorder else OrientBorderBlue, shape)
+            .tvClickable(shape, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag(tag)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Label(title, 15.sp, FontWeight.Bold)
+            if (detail.isNotEmpty()) Label(detail, 12.sp, color = SoftText)
+        }
+        if (selected) Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+internal fun AddPlaylistDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, PlaylistProtocol, String, String, String, String) -> Unit
 ) {
@@ -232,9 +303,9 @@ private fun AddPlaylistDialog(
 
     fun submit() {
         error = when {
-            serverUrl.isBlank() -> "Collez d'abord le lien ou l'adresse du serveur."
+            serverUrl.isBlank() -> tr("Collez d'abord le lien ou l'adresse du serveur.")
             protocol == PlaylistProtocol.XTREAM && (username.isBlank() || password.isBlank()) ->
-                "Saisissez le nom d'utilisateur et le mot de passe, ou choisissez M3U si vous avez un lien complet."
+                tr("Saisissez le nom d'utilisateur et le mot de passe, ou choisissez M3U si vous avez un lien complet.")
             else -> ""
         }
         if (error.isEmpty()) onConfirm(name, protocol, serverUrl, username, password, stalkerMac)
@@ -242,7 +313,7 @@ private fun AddPlaylistDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Ajouter une playlist") },
+        title = { Text(tr("Ajouter une playlist")) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -254,7 +325,7 @@ private fun AddPlaylistDialog(
                             FilterChip(selected = protocol == value, onClick = { protocol = value }, label = { Text(label) })
                         }
                 }
-                DialogField(serverUrl, if (protocol == PlaylistProtocol.M3U) "Adresse du fichier M3U (http…)" else "Adresse du serveur (http…)", isUrl = true) {
+                DialogField(serverUrl, if (protocol == PlaylistProtocol.M3U) tr("Adresse du fichier M3U (http…)") else tr("Adresse du serveur (http…)"), isUrl = true) {
                     serverUrl = it
                     if (IptvProtocolService.looksLikeM3uUrl(it)) protocol = PlaylistProtocol.M3U
                 }
@@ -262,21 +333,21 @@ private fun AddPlaylistDialog(
                     Text(error, style = MaterialTheme.typography.bodySmall, color = OrientCoralRed)
                 }
                 if (protocol == PlaylistProtocol.XTREAM) {
-                    DialogField(username, "Nom d'utilisateur") { username = it }
-                    DialogField(password, "Mot de passe", isPassword = true) { password = it }
+                    DialogField(username, tr("Nom d'utilisateur")) { username = it }
+                    DialogField(password, tr("Mot de passe"), isPassword = true) { password = it }
                 }
                 if (protocol == PlaylistProtocol.STALKER) {
-                    DialogField(stalkerMac, "Adresse MAC du portail (vide : celle de l'app)") { stalkerMac = it }
+                    DialogField(stalkerMac, tr("Adresse MAC du portail (vide : celle de l'app)")) { stalkerMac = it }
                 }
-                DialogField(name, "Nom (facultatif)") { name = it }
+                DialogField(name, tr("Nom (facultatif)")) { name = it }
             }
         },
         confirmButton = {
             Button(onClick = { submit() }) {
-                Text("Ajouter")
+                Text(tr("Ajouter"))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Annuler")) } }
     )
 }
 

@@ -1,5 +1,29 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.WavePink
+import com.example.ui.theme.WaveBlue
+import com.example.ui.theme.VioletLight
+import com.example.ui.theme.Violet
+import com.example.ui.theme.TileBlue
+import com.example.ui.theme.StarBlue
+import com.example.ui.theme.SoftText
+import com.example.ui.theme.SelectedBorder
+import com.example.ui.theme.SelectedBlue
+import com.example.ui.theme.PromoStart
+import com.example.ui.theme.PromoEnd
+import com.example.ui.theme.PanelBlue
+import com.example.ui.theme.OrientColors
+import com.example.ui.theme.NightMid
+import com.example.ui.theme.NightBlue
+import com.example.ui.theme.LineBlue
+import com.example.ui.theme.FolderBlue
+import com.example.ui.theme.BrandViolet
+import com.example.ui.theme.Blue
+import com.example.ui.theme.BadgeBorder
+import com.example.ui.theme.ArtStart
+import com.example.ui.theme.ArtEnd
+import com.example.core.i18n.AppText
+import com.example.core.i18n.tr
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -117,17 +141,9 @@ import kotlinx.coroutines.delay
 /** Hauteur minimale prévue par la maquette : en dessous (téléphone), tout l'écran est réduit en proportion. */
 private const val DESIGN_MIN_HEIGHT = 440f
 
-internal val NightBlue = Color(0xFF020720)
-internal val PanelBlue = Color(0xFF0A1540)
-internal val LineBlue = Color(0xFF26408F)
-internal val Blue = Color(0xFF1C6CFF)
-internal val Violet = Color(0xFF7B2FF7)
-internal val VioletLight = Color(0xFFB06CFF)
-internal val SoftText = Color(0xFFB9C6F2)
-
-internal val ActiveBrush = Brush.linearGradient(listOf(Violet, Color(0xFF3D4DFF), Blue))
-internal val ActiveBorder = Brush.linearGradient(listOf(VioletLight, Color(0xFF5AA2FF)))
-internal val PanelBrush = Brush.linearGradient(listOf(PanelBlue.copy(alpha = 0.92f), Color(0xFF060D2C).copy(alpha = 0.92f)))
+internal val ActiveBrush: Brush get() = OrientColors.palette.activeBrush
+internal val ActiveBorder: Brush get() = OrientColors.palette.activeBorder
+internal val PanelBrush: Brush get() = OrientColors.palette.panelBrush
 internal val PanelShape = RoundedCornerShape(12.dp)
 
 /**
@@ -236,12 +252,12 @@ private fun OrientHeader(currentTab: OrientNavTab, tabTitle: (OrientNavTab) -> S
         Spacer(modifier = Modifier.width(14.dp))
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Label(SimpleDateFormat("HH:mm", Locale.FRANCE).format(now), 15.sp, FontWeight.Bold)
-            Label(SimpleDateFormat("EEE d MMM", Locale.FRANCE).format(now).replaceFirstChar { it.uppercase() }, 9.sp)
+            Label(SimpleDateFormat("EEE d MMM", AppText.locale).format(now).replaceFirstChar { it.uppercase() }, 9.sp)
         }
         Spacer(modifier = Modifier.width(10.dp))
         Icon(
             imageVector = if (online) Icons.Default.Wifi else Icons.Default.WifiOff,
-            contentDescription = if (online) "Connecté à Internet" else "Pas de connexion Internet",
+            contentDescription = if (online) tr("Connecté à Internet") else tr("Pas de connexion Internet"),
             tint = if (online) Color(0xFF7FB2FF) else OrientCoralRed,
             modifier = Modifier.size(20.dp)
         )
@@ -254,7 +270,7 @@ private fun isOnline(context: Context): Boolean {
 }
 
 @Composable
-internal fun BrandName(size: TextUnit, playerBrush: Brush = SolidColor(Color(0xFF9A4DFF))) {
+internal fun BrandName(size: TextUnit, playerBrush: Brush = SolidColor(BrandViolet)) {
     Text(
         text = buildAnnotatedString {
             withStyle(SpanStyle(color = Color.White)) { append("Orient ") }
@@ -334,7 +350,7 @@ internal fun CategoryPanel(
 
 @Composable
 private fun CategoryRow(category: OrientCategory, selected: Boolean, defaultIcon: ImageVector, onClick: () -> Unit) {
-    val (icon, tint) = remember(category.name) { category.icon ?: categoryIcon(category.name, defaultIcon) }
+    val (icon, tint) = remember(category.name, OrientColors.palette) { category.icon ?: categoryIcon(category.name, defaultIcon) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -352,7 +368,7 @@ private fun CategoryRow(category: OrientCategory, selected: Boolean, defaultIcon
     ) {
         Icon(icon, contentDescription = null, tint = if (selected) Color.White else tint, modifier = Modifier.size(21.dp))
         Spacer(modifier = Modifier.width(11.dp))
-        Label(category.name, 13.sp, if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
+        Label(tr(category.name), 13.sp, if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
         Spacer(modifier = Modifier.width(5.dp))
         Label("(${category.count})", 12.sp, color = if (selected) Color.White else SoftText)
         if (selected) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(16.dp))
@@ -375,7 +391,7 @@ private fun categoryIcon(category: String, defaultIcon: ImageVector): Pair<Image
         has("musi", "radio", "موسيق") -> Icons.Default.MusicNote to VioletLight
         has("seri", "séri", "مسلسل") -> Icons.Default.VideoLibrary to Color(0xFFC9D4FF)
         has("world", "monde", "inter") -> Icons.Default.Public to VioletLight
-        else -> defaultIcon to Color(0xFF8C9BE8)
+        else -> defaultIcon to FolderBlue
     }
 }
 
@@ -385,14 +401,14 @@ internal fun PromoCard() {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .panel(Brush.linearGradient(listOf(Color(0xFF0B1F5C), Color(0xFF3B1590))))
+            .panel(Brush.linearGradient(listOf(PromoStart, PromoEnd)))
             .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
         Icon(Icons.Default.SatelliteAlt, contentDescription = null, tint = Color(0xFF7FB2FF), modifier = Modifier.size(36.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Column {
             BrandName(15.sp)
-            Text("Votre univers TV", color = SoftText, fontSize = 11.sp, fontStyle = FontStyle.Italic, maxLines = 1)
+            Text(tr("Votre univers TV"), color = SoftText, fontSize = 11.sp, fontStyle = FontStyle.Italic, maxLines = 1)
         }
     }
 }
@@ -401,8 +417,8 @@ internal fun PromoCard() {
 internal fun FavoriteIcon(isFavorite: Boolean, size: Dp) {
     Icon(
         imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-        contentDescription = if (isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
-        tint = if (isFavorite) OrientGold else Color(0xFF9DB2FF),
+        contentDescription = if (isFavorite) tr("Retirer des favoris") else tr("Ajouter aux favoris"),
+        tint = if (isFavorite) OrientGold else StarBlue,
         modifier = Modifier.size(size)
     )
 }
@@ -422,7 +438,7 @@ internal fun Command(label: String, onClick: () -> Unit, badge: @Composable () -
 }
 
 @Composable
-internal fun CommandBadge(brush: Brush = Brush.verticalGradient(listOf(Color(0xFF2A4087), Color(0xFF152456))), content: @Composable RowScope.() -> Unit) {
+internal fun CommandBadge(brush: Brush = OrientColors.palette.badgeBrush, content: @Composable RowScope.() -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -430,14 +446,14 @@ internal fun CommandBadge(brush: Brush = Brush.verticalGradient(listOf(Color(0xF
             .height(26.dp)
             .clip(CircleShape)
             .background(brush)
-            .border(1.dp, Color(0xFF5B78D8), CircleShape)
+            .border(1.dp, BadgeBorder, CircleShape)
             .padding(horizontal = 6.dp),
         content = content
     )
 }
 
 @Composable
-internal fun MenuCommand(onClick: () -> Unit) = Command("Menu", onClick) {
+internal fun MenuCommand(onClick: () -> Unit) = Command(tr("Menu"), onClick) {
     CommandBadge { Icon(Icons.Default.Menu, null, tint = Color.White, modifier = Modifier.size(15.dp)) }
 }
 
@@ -447,13 +463,13 @@ internal fun OkCommand(label: String, onClick: () -> Unit) = Command(label, onCl
 }
 
 @Composable
-internal fun BackCommand(onClick: () -> Unit) = Command("Retour", onClick) {
+internal fun BackCommand(onClick: () -> Unit) = Command(tr("Retour"), onClick) {
     CommandBadge { Icon(Icons.AutoMirrored.Filled.Undo, null, tint = Color.White, modifier = Modifier.size(15.dp)) }
 }
 
 @Composable
 internal fun FavoriteCommand(isFavorite: Boolean, onClick: () -> Unit) =
-    Command(if (isFavorite) "Retirer des favoris" else "Ajouter aux favoris", onClick) { FavoriteIcon(isFavorite, 22.dp) }
+    Command(if (isFavorite) tr("Retirer des favoris") else tr("Ajouter aux favoris"), onClick) { FavoriteIcon(isFavorite, 22.dp) }
 
 // --- AFFICHES ET FICHES ---
 
@@ -479,7 +495,7 @@ internal fun SeriesEntity.toPoster() = PosterItem(
     id = id,
     title = title,
     posterUrl = posterUrl,
-    badge = if (rating > 0) "★ $rating" else if (seasonsCount > 1) "$seasonsCount saisons" else "",
+    badge = if (rating > 0) "★ $rating" else if (seasonsCount > 1) tr("%1 saisons", seasonsCount) else "",
     isFavorite = isFavorite
 )
 
@@ -520,8 +536,8 @@ private fun PosterCard(poster: PosterItem, selected: Boolean, onClick: () -> Uni
     Column(
         modifier = Modifier
             .clip(shape)
-            .background(if (selected) Color(0xFF12389B) else Color(0xFF0C1848))
-            .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF55B4FF) else LineBlue.copy(alpha = 0.6f), shape)
+            .background(if (selected) SelectedBlue else TileBlue)
+            .border(if (selected) 2.dp else 1.dp, if (selected) SelectedBorder else LineBlue.copy(alpha = 0.6f), shape)
             .tvClickable(shape, onClick = onClick)
             .testTag("poster_${poster.id}")
     ) {
@@ -569,7 +585,7 @@ internal fun Artwork(url: String, title: String, modifier: Modifier = Modifier, 
     var loaded by remember(url) { mutableStateOf(false) }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.background(Brush.verticalGradient(listOf(Color(0xFF2A1C7A), Color(0xFF0D1B55))))
+        modifier = modifier.background(Brush.verticalGradient(listOf(ArtStart, ArtEnd)))
     ) {
         if (!loaded) {
             Text(
@@ -650,7 +666,7 @@ internal fun EmptyPanel(
     ) {
         if (loading) CircularProgressIndicator(color = VioletLight, modifier = Modifier.size(32.dp))
         Text(message, color = SoftText, fontSize = 14.sp, textAlign = TextAlign.Center)
-        if (onAddPlaylist != null) PillButton("Ajouter une playlist", null, primary = true, onClick = onAddPlaylist)
+        if (onAddPlaylist != null) PillButton(tr("Ajouter une playlist"), null, primary = true, onClick = onAddPlaylist)
     }
 }
 
@@ -659,8 +675,8 @@ internal fun EmptyPanel(
 internal fun EmptyCatalog(hasContent: Boolean, isImporting: Boolean, emptyMessage: String, onAddPlaylist: () -> Unit, modifier: Modifier) {
     when {
         hasContent -> EmptyPanel(emptyMessage, modifier)
-        isImporting -> EmptyPanel("Téléchargement en cours…", modifier, loading = true)
-        else -> EmptyPanel("Aucun contenu. Ajoutez une playlist ou actualisez la vôtre.", modifier, onAddPlaylist = onAddPlaylist)
+        isImporting -> EmptyPanel(tr("Téléchargement en cours…"), modifier, loading = true)
+        else -> EmptyPanel(tr("Aucun contenu. Ajoutez une playlist ou actualisez la vôtre."), modifier, onAddPlaylist = onAddPlaylist)
     }
 }
 
@@ -702,14 +718,14 @@ internal fun Modifier.tvClickable(shape: Shape, onClick: () -> Unit): Modifier =
 }
 
 internal fun DrawScope.drawWaves() {
-    drawRect(Brush.verticalGradient(listOf(NightBlue, Color(0xFF040B33), NightBlue)))
+    drawRect(Brush.verticalGradient(listOf(NightBlue, NightMid, NightBlue)))
     drawRect(
         Brush.radialGradient(
             listOf(Violet.copy(alpha = 0.45f), Color.Transparent),
             center = Offset(size.width, size.height * 0.95f), radius = size.width * 0.3f
         )
     )
-    val lineBrush = Brush.horizontalGradient(listOf(Blue.copy(alpha = 0.1f), Color(0xFF2E9BFF), Violet, Color(0xFFD13BFF)))
+    val lineBrush = Brush.horizontalGradient(listOf(Blue.copy(alpha = 0.1f), WaveBlue, Violet, WavePink))
     listOf(0.80f to 0.13f, 0.86f to 0.09f, 0.91f to 0.06f).forEachIndexed { index, (base, amplitude) ->
         val y = size.height * base
         val a = size.height * amplitude

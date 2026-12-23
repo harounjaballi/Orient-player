@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.VioletLight
+import com.example.ui.theme.TileBlue
+import com.example.ui.theme.SoftText
+import com.example.ui.theme.SelectedBlue
+import com.example.core.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -118,7 +123,7 @@ fun SeriesScreen(
         onSelectTab = onSelectTab,
         commands = {
             MenuCommand(onOpenMenu)
-            OkCommand("Regarder", playResume)
+            OkCommand(tr("Regarder"), playResume)
             BackCommand { onSelectTab(OrientNavTab.HOME_HUB) }
             FavoriteCommand(current?.isFavorite == true) { current?.let(onToggleFavorite) }
         }
@@ -136,7 +141,7 @@ fun SeriesScreen(
             if (showPromo) PromoCard()
         }
         if (posters.isEmpty()) {
-            EmptyCatalog(seriesList.isNotEmpty(), isImporting, "Aucune série ici", { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
+            EmptyCatalog(seriesList.isNotEmpty(), isImporting, tr("Aucune série ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
         } else {
             PosterGrid(
                 posters = posters,
@@ -148,7 +153,7 @@ fun SeriesScreen(
                 modifier = Modifier.weight(0.425f)
             )
         }
-        if (current == null) EmptyPanel("Choisissez une série", Modifier.weight(0.36f))
+        if (current == null) EmptyPanel(tr("Choisissez une série"), Modifier.weight(0.36f))
         else SeriesPanel(
             series = current,
             episodes = episodes,
@@ -232,7 +237,7 @@ private fun SeriesPanel(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.weight(1f)
         ) {
-            if (episodes.isEmpty()) item { Label(message.ifEmpty { "Aucun épisode disponible" }, 13.sp, color = SoftText) }
+            if (episodes.isEmpty()) item { Label(message.ifEmpty { tr("Aucun épisode disponible") }, 13.sp, color = SoftText) }
             items(seasonEpisodes, key = { it.id }) { episode ->
                 EpisodeRow(episode, isCurrent = episode.id == resumeEpisode?.id) { onPlayEpisode(episode) }
             }
@@ -244,7 +249,7 @@ private fun SeriesPanel(
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
         ) {
             if (resumeEpisode != null) {
-                val action = if (resumeEpisode.resumePositionMs > 0L) "Reprendre" else "Regarder"
+                val action = if (resumeEpisode.resumePositionMs > 0L) tr("Reprendre") else tr("Regarder")
                 PillButton(
                     label = "$action S${resumeEpisode.seasonNumber} E${resumeEpisode.episodeNumber}",
                     icon = Icons.Default.PlayArrow,
@@ -274,7 +279,7 @@ private fun EpisodeRow(episode: EpisodeEntity, isCurrent: Boolean, onClick: () -
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (isCurrent) Color(0xFF12389B) else Color(0xFF0C1848))
+            .background(if (isCurrent) SelectedBlue else TileBlue)
             .tvClickable(shape, onClick = onClick)
             .testTag("episode_card_s${episode.seasonNumber}e${episode.episodeNumber}")
     ) {
@@ -336,7 +341,7 @@ fun SeriesPosterCard(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = if (series.seasonsCount == 1) "1 saison" else "${series.seasonsCount} saisons",
+                            text = if (series.seasonsCount == 1) tr("1 saison") else tr("%1 saisons", series.seasonsCount),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
@@ -351,7 +356,7 @@ fun SeriesPosterCard(
                     ) {
                         Icon(
                             imageVector = if (series.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                            contentDescription = "Favori",
+                            contentDescription = tr("Favori"),
                             tint = if (series.isFavorite) OrientGold else Color.White,
                             modifier = Modifier.size(16.dp)
                         )
