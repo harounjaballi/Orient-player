@@ -1,3 +1,5 @@
+import { Lang } from './lang'
+
 export type Protocol = 'XTREAM' | 'M3U' | 'STALKER'
 
 export type Playlist = {
@@ -9,16 +11,22 @@ export type Device = { mac: string; client_name: string; model: string; status: 
 
 export type Credentials = { mac: string; key: string }
 
-const ERRORS: Record<string, string> = {
-  invalid: 'Adresse MAC ou clé appareil incorrecte. Vérifiez-les dans l’application, puis ouvrez-la au moins une fois avec Internet.',
-  locked: 'Trop d’essais incorrects. Réessayez dans 15 minutes.',
-  invalid_url: 'L’adresse doit commencer par http:// ou https://.',
-  missing_credentials: 'Le nom d’utilisateur et le mot de passe sont obligatoires.',
-  too_many_playlists: 'Vous avez atteint la limite de 20 playlists.',
-  too_many: 'Trop de messages reçus en ce moment. Réessayez dans une heure.',
-  invalid_message: 'Remplissez votre nom, un moyen de vous répondre et votre message.',
-  not_found: 'Cette playlist n’existe plus. Actualisez la page.',
+const ERRORS: Record<string, [fr: string, en: string]> = {
+  invalid: ['Adresse MAC ou clé appareil incorrecte. Vérifiez-les dans l’application, puis ouvrez-la au moins une fois avec Internet.', 'Wrong MAC address or device key. Check them in the app, and open the app at least once while online.'],
+  locked: ['Trop d’essais incorrects. Réessayez dans 15 minutes.', 'Too many wrong attempts. Try again in 15 minutes.'],
+  invalid_url: ['L’adresse doit commencer par http:// ou https://.', 'The address must start with http:// or https://.'],
+  missing_credentials: ['Le nom d’utilisateur et le mot de passe sont obligatoires.', 'The username and password are required.'],
+  too_many_playlists: ['Vous avez atteint la limite de 20 playlists.', 'You have reached the limit of 20 playlists.'],
+  too_many: ['Trop de messages reçus en ce moment. Réessayez dans une heure.', 'Too many messages right now. Try again in an hour.'],
+  invalid_message: ['Remplissez votre nom, un moyen de vous répondre et votre message.', 'Fill in your name, a way to reply to you, and your message.'],
+  not_found: ['Cette playlist n’existe plus. Actualisez la page.', 'This playlist no longer exists. Refresh the page.'],
+  offline: ['Serveur injoignable. Vérifiez votre connexion Internet.', 'Cannot reach the server. Check your Internet connection.'],
+  refused: ['Le serveur a refusé la demande. Réessayez plus tard.', 'The server refused the request. Try again later.'],
 }
+
+/** Les appels échouent avec un code ; la page l'affiche dans sa langue. */
+export const errorText = (error: unknown, lang: Lang) =>
+  (ERRORS[(error as Error).message] ?? ERRORS.refused)[lang === 'en' ? 1 : 0]
 
 async function rpc<T>(name: string, params: object): Promise<T> {
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
@@ -30,10 +38,10 @@ async function rpc<T>(name: string, params: object): Promise<T> {
       body: JSON.stringify(params),
     })
   } catch {
-    throw new Error('Serveur injoignable. Vérifiez votre connexion Internet.')
+    throw new Error('offline')
   }
   const result = response.ok ? await response.json() : null
-  if (!result?.ok) throw new Error(ERRORS[result?.error] ?? 'Le serveur a refusé la demande. Réessayez plus tard.')
+  if (!result?.ok) throw new Error(result?.error ?? 'refused')
   return result
 }
 

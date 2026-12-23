@@ -1,9 +1,11 @@
 'use client'
 
 import { FormEvent, useState } from 'react'
-import { sendMessage } from '../api'
+import { errorText, sendMessage } from './api'
+import { Lang, translate } from './lang'
 
-export default function ContactForm() {
+export default function ContactForm({ lang }: { lang: Lang }) {
+  const t = translate(lang)
   const [state, setState] = useState<'idle' | 'busy' | 'sent'>('idle')
   const [error, setError] = useState('')
 
@@ -18,7 +20,7 @@ export default function ContactForm() {
       await sendMessage(value('name'), value('contact'), value('mac').toUpperCase(), value('message'))
       setState('sent')
     } catch (failure) {
-      setError((failure as Error).message)
+      setError(errorText(failure, lang))
       setState('idle')
     }
   }
@@ -26,9 +28,9 @@ export default function ContactForm() {
   if (state === 'sent') {
     return (
       <section className="panel" role="status">
-        <h2>Message envoyé</h2>
-        <p>Nous vous répondrons à l’adresse ou au numéro que vous avez indiqué.</p>
-        <button onClick={() => setState('idle')}>Écrire un autre message</button>
+        <h2>{t('Message envoyé', 'Message sent')}</h2>
+        <p>{t('Nous vous répondrons à l’adresse ou au numéro que vous avez indiqué.', 'We will reply to the address or number you gave.')}</p>
+        <button onClick={() => setState('idle')}>{t('Écrire un autre message', 'Write another message')}</button>
       </section>
     )
   }
@@ -36,12 +38,12 @@ export default function ContactForm() {
   return (
     <form className="panel" onSubmit={submit}>
       {error && <p role="alert" className="notice bad">{error}</p>}
-      <label>Votre nom<input name="name" required maxLength={80} autoComplete="name" /></label>
-      <label>E-mail ou numéro WhatsApp<input name="contact" required maxLength={120} /></label>
-      <label>Adresse MAC (facultatif)<input name="mac" className="mono" maxLength={17} placeholder="00:1A:79:00:00:00" autoComplete="off" /></label>
+      <label>{t('Votre nom', 'Your name')}<input name="name" required maxLength={80} autoComplete="name" /></label>
+      <label>{t('E-mail ou numéro WhatsApp', 'Email or WhatsApp number')}<input name="contact" required maxLength={120} /></label>
+      <label>{t('Adresse MAC (facultatif)', 'MAC address (optional)')}<input name="mac" className="mono" maxLength={17} placeholder="00:1A:79:00:00:00" autoComplete="off" /></label>
       <label>Message<textarea name="message" required maxLength={2000} rows={6} /></label>
       <input name="site" className="trap" tabIndex={-1} autoComplete="off" aria-hidden="true" />
-      <button className="primary" disabled={state === 'busy'}>{state === 'busy' ? 'Envoi…' : 'Envoyer le message'}</button>
+      <button className="primary" disabled={state === 'busy'}>{state === 'busy' ? t('Envoi…', 'Sending…') : t('Envoyer le message', 'Send message')}</button>
     </form>
   )
 }
