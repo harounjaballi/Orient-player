@@ -1,0 +1,179 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
+import com.example.core.security.DeviceIdentity
+import com.example.core.security.QrCodeGenerator
+import com.example.data.local.DeviceEntity
+import com.example.data.local.DeviceStatus
+import com.example.data.local.SubscriptionPlan
+import com.example.ui.theme.OrientCoralRed
+import com.example.ui.theme.OrientGold
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private const val DAY_MS = 86_400_000L
+
+/** Premier écran après l'installation, puis écran de blocage quand l'essai ou l'activation est terminé. */
+@Composable
+fun ActivationScreen(
+    identity: DeviceIdentity,
+    device: DeviceEntity?,
+    status: String,
+    serverStatus: String,
+    isChecking: Boolean,
+    onRefresh: () -> Unit,
+    onExit: () -> Unit
+) {
+    val refreshFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { refreshFocus.requestFocus() }
+
+    val qrCode = remember(identity) {
+        QrCodeGenerator.generateActivationQrBitmap(identity.virtualMac, identity.activationCode, identity.deviceKey, 420).asImageBitmap()
+    }
+    val isTrial = device?.subscriptionPlan == SubscriptionPlan.TRIAL.name
+    val isActive = status == DeviceStatus.ACTIVE.name
+    val expiresAt = device?.expirationDateMillis ?: 0L
+    val daysLeft = ((expiresAt - System.currentTimeMillis() + DAY_MS - 1) / DAY_MS).coerceAtLeast(0L)
+    val hasEndDate = expiresAt > 0L && device?.subscriptionPlan != SubscriptionPlan.PERMANENT.name
+
+    val title = when {
+        device == null -> if (isChecking) "Connexion au serveur…" else "Bienvenue"
+        isActive && isTrial -> "Essai gratuit : $daysLeft jour${if (daysLeft > 1) "s" else ""} restant${if (daysLeft > 1) "s" else ""}"
+        isActive -> "Application activée"
+        status == DeviceStatus.EXPIRED.name && isTrial -> "Essai gratuit terminé"
+        status == DeviceStatus.EXPIRED.name -> "Activation expirée"
+        status == DeviceStatus.BLOCKED.name -> "Appareil bloqué"
+        else -> "Activation nécessaire"
+    }
+    val help = when {
+        device == null -> "Vérifiez la connexion Internet, puis choisissez Refresh."
+        isActive -> "Choisissez Refresh pour entrer dans l'application."
+        status == DeviceStatus.BLOCKED.name -> "Contactez votre revendeur en lui donnant l'adresse MAC."
+        else -> "Pour continuer, envoyez l'adresse MAC à votre revendeur. Après l'activation, choisissez Refresh."
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind { drawWaves() }
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 28.dp, vertical = 14.dp)
+            .testTag("activation_screen"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BrandName(24.sp)
+            Spacer(modifier = Modifier.weight(1f))
+            Label("Version ${BuildConfig.VERSION_NAME}", 12.sp, color = SoftText)
+        }
+
+        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .panel()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    title,
+                    color = if (isActive || device == null) Color.White else OrientCoralRed,
+                    fontSize = 21.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(help, color = SoftText, fontSize = 13.sp, lineHeight = 18.sp)
+                Spacer(modifier = Modifier.height(2.dp))
+                InfoRow("Adresse MAC", identity.virtualMac, 20.sp, FontWeight.Bold)
+                InfoRow("Code (clé appareil)", identity.deviceKey, 20.sp, FontWeight.Bold)
+                InfoRow("Statut", if (isActive && isTrial) "Essai gratuit" else DeviceStatus.entries.find { it.name == status }?.label ?: status)
+                if (hasEndDate) InfoRow(if (isActive) "Valable jusqu'au" else "Terminé le", SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(expiresAt)))
+                InfoRow("Appareil", identity.deviceModel)
+                InfoRow("Serveur", serverStatus)
+            }
+
+            Column(
+                modifier = Modifier
+                    .width(232.dp)
+                    .fillMaxHeight()
+                    .panel()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .padding(6.dp)
+                ) { Image(qrCode, contentDescription = "QR code pour ajouter une playlist", modifier = Modifier.size(150.dp)) }
+                Text("Ajoutez votre playlist en scannant ce code ou sur :", color = SoftText, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+                Text(
+                    BuildConfig.CLIENT_SITE_URL.removePrefix("https://"),
+                    color = OrientGold, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center
+                )
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+            PillButton(
+                if (isChecking) "Vérification…" else "Refresh", Icons.Default.Refresh, primary = true,
+                modifier = Modifier.width(210.dp).focusRequester(refreshFocus).testTag("activation_refresh"), onClick = onRefresh
+            )
+            PillButton("Exit", Icons.AutoMirrored.Filled.ExitToApp, primary = false, modifier = Modifier.width(210.dp).testTag("activation_exit"), onClick = onExit)
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, size: TextUnit = 14.sp, weight: FontWeight = FontWeight.Medium) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Label(label, 13.sp, color = SoftText, modifier = Modifier.width(140.dp))
+        Label(value, size, weight, modifier = Modifier.weight(1f))
+    }
+}

@@ -201,13 +201,20 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Statut réel de l'appareil : un abonnement échu est refusé même sans connexion au serveur. */
-    val deviceStatus: StateFlow<String> = combine(device, clock) { current, now ->
-        when {
-            current == null -> DeviceStatus.PENDING.name
-            current.status == DeviceStatus.ACTIVE.name && current.expirationDateMillis in 1 until now -> DeviceStatus.EXPIRED.name
-            else -> current.status
-        }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, DeviceStatus.PENDING.name)
+    val deviceStatus: StateFlow<String> = combine(device, clock, ::statusOf)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, DeviceStatus.PENDING.name)
+
+    /** Vrai après le premier passage par l'écran d'activation. */
+    private val _activationSeen = MutableStateFlow(prefs.getBoolean(KEY_ACTIVATION_SEEN, false))
+
+    private val _isCheckingActivation = MutableStateFlow(false)
+    val isCheckingActivation: StateFlow<Boolean> = _isCheckingActivation.asStateFlow()
+
+    /** Écran d'activation : au premier lancement, puis dès que l'appareil n'est plus actif. Null tant que la base n'est pas lue. */
+    val showActivation: StateFlow<Boolean?> = combine(
+        repository.observeDevice(_deviceIdentity.value.virtualMac), clock, _activationSeen
+    ) { current, now, seen -> !seen || statusOf(current, now) != DeviceStatus.ACTIVE.name }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val playlists: StateFlow<List<PlaylistConfigEntity>> = repository.allPlaylists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -273,6 +280,12 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
                 _selectedChannel.value = list.find { it.id == current?.id } ?: list.firstOrNull()
             }
         }
+    }
+
+    private fun statusOf(device: DeviceEntity?, now: Long): String = when {
+        device == null -> DeviceStatus.PENDING.name
+        device.status == DeviceStatus.ACTIVE.name && device.expirationDateMillis in 1 until now -> DeviceStatus.EXPIRED.name
+        else -> device.status
     }
 
     private suspend fun sync(forceRefresh: Boolean): List<String> {
@@ -542,6 +555,24 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // --- PLAYLISTS ---
+    /** Bouton Refresh de l'écran d'activation : interroge le serveur, puis ouvre l'app si l'appareil est actif. */
+    fun refreshActivation() {
+        if (_isCheckingActivation.value) return
+        viewModelScope.launch {
+            _isCheckingActivation.value = true
+            try {
+                _serverStatus.value = repository.syncWithServer(_deviceIdentity.value)
+            } finally {
+                _isCheckingActivation.value = false
+            }
+            if (repository.isDeviceActive(_deviceIdentity.value.virtualMac)) {
+                prefs.edit().putBoolean(KEY_ACTIVATION_SEEN, true).apply()
+                _activationSeen.value = true
+                if (!_isRefreshing.value) sync(forceRefresh = false)
+            }
+        }
+    }
+
     fun syncNow() {
         if (_isRefreshing.value) return
         viewModelScope.launch {
@@ -663,6 +694,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private companion object {
+        const val KEY_ACTIVATION_SEEN = "activation_seen"
         const val CLOCK_INTERVAL_MS = 2 * 60_000L
         const val SYNC_INTERVAL_MS = 15 * 60_000L
         const val EPG_WINDOW_MS = 5 * 3_600_000L

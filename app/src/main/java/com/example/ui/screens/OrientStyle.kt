@@ -252,7 +252,7 @@ private fun isOnline(context: Context): Boolean {
 }
 
 @Composable
-private fun BrandName(size: TextUnit) {
+internal fun BrandName(size: TextUnit) {
     Text(
         text = buildAnnotatedString {
             withStyle(SpanStyle(color = Color.White)) { append("Orient ") }
@@ -697,7 +697,7 @@ internal fun Modifier.tvClickable(shape: Shape, onClick: () -> Unit): Modifier =
         .clickable(onClick = onClick)
 }
 
-private fun DrawScope.drawWaves() {
+internal fun DrawScope.drawWaves() {
     drawRect(Brush.verticalGradient(listOf(NightBlue, Color(0xFF040B33), NightBlue)))
     drawRect(
         Brush.radialGradient(

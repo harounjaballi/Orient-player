@@ -8,7 +8,7 @@
 
 create table if not exists public.op_settings (
   id int primary key default 1 check (id = 1),
-  trial_days int not null default 0 check (trial_days between 0 and 365)
+  trial_days int not null default 15 check (trial_days between 0 and 365)
 );
 insert into public.op_settings (id) values (1) on conflict do nothing;
 
