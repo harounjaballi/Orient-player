@@ -151,6 +151,12 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         return
     }
 
+    val isDeviceSuspended = deviceStatus != DeviceStatus.ACTIVE.name &&
+        currentTab != OrientNavTab.HOME_HUB &&
+        currentTab != OrientNavTab.SETTINGS
+    // L'écran Live TV a sa propre barre du haut et sa propre barre de commandes.
+    val showsLiveTv = currentTab == OrientNavTab.LIVE_TV && !isDeviceSuspended
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -178,6 +184,12 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                                 true
                             } else false
                         }
+                        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                            if (showsLiveTv) {
+                                viewModel.zapChannel(if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
+                            }
+                            showsLiveTv
+                        }
                         KeyEvent.KEYCODE_MENU -> {
                             viewModel.setShowQuickMenuModal(true)
                             true
@@ -189,7 +201,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 }
             }
     ) {
-        if (currentTab != OrientNavTab.HOME_HUB) {
+        if (currentTab != OrientNavTab.HOME_HUB && !showsLiveTv) {
             OrientSubScreenTopBar(
                 currentTab = currentTab,
                 language = language,
@@ -233,10 +245,6 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
             }
         }
 
-        val isDeviceSuspended = deviceStatus != DeviceStatus.ACTIVE.name &&
-            currentTab != OrientNavTab.HOME_HUB &&
-            currentTab != OrientNavTab.SETTINGS
-
         Box(modifier = Modifier.weight(1f)) {
             if (isDeviceSuspended) {
                 SuspendedDeviceNotice(
@@ -270,6 +278,9 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                         searchQuery = searchQuery,
                         parentalEnabled = parentalEnabled,
                         isAdultUnlocked = isAdultUnlocked,
+                        tabTitle = { tabTitleForLang(it, language) },
+                        onSelectTab = { viewModel.selectTab(it) },
+                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                         onSelectCategory = { viewModel.selectLiveCategory(it) },
                         onSelectChannel = { ch, fullscreen -> viewModel.selectChannel(ch, fullscreen) },
                         onToggleFavorite = { viewModel.toggleChannelFavorite(it) },
@@ -380,7 +391,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         }
 
         // BOTTOM STATUS & REMOTE CONTROL BAR
-        OrientTvBottomStatusBar(
+        if (!showsLiveTv) OrientTvBottomStatusBar(
             serverStatusText = serverStatus,
             isServerActive = deviceStatus == DeviceStatus.ACTIVE.name,
             onOkSelect = {
