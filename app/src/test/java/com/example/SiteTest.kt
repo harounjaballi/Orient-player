@@ -40,6 +40,10 @@ class SiteTest {
 
     private fun images() {
         Coil.setImageLoader(ImageLoader.Builder(rule.activity).allowHardware(false).crossfade(false).build())
+        val reseau = rule.activity.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(reseau).setNetworkCapabilities(reseau.activeNetwork, caps)
     }
 
     private fun settle() = repeat(60) {
@@ -83,7 +87,7 @@ class SiteTest {
         }
         rule.runOnUiThread {
             rule.activity.setContent {
-                RadiosScreen(stations, "", "", tabTitle = { it.titleFr }, onSelectTab = {}, onOpenMenu = {}, onOpenFullscreen = {})
+                com.example.ui.theme.OrientPlayerTheme { RadiosScreen(stations, "", "", tabTitle = { it.titleFr }, onSelectTab = {}, onOpenMenu = {}, onOpenFullscreen = {}) }
             }
         }
         settle()
@@ -101,10 +105,10 @@ class SiteTest {
             val id = dao.insertPlaylist(PlaylistConfigEntity(deviceMac = "", name = "Salon", protocol = "XTREAM", serverUrl = "http://127.0.0.1:1", channelCount = 240, vodCount = 90, seriesCount = 9, lastUpdatedMillis = System.currentTimeMillis()))
             dao.replacePlaylistContent(
                 id,
-                (0 until 240).map { LiveChannelEntity(playlistId = id, channelNumber = it + 1, name = noms[it % 12] + if (it < 12) "" else " ${it / 12 + 1}", category = cats[it % 12], logoUrl = img("logo${it % 12}"), streamUrl = "http://127.0.0.1:1/$it", epgChannelId = "c$it", isAdult = false, isFavorite = it in listOf(0, 2, 3, 6, 8)) },
-                (0 until 90).map { VodMovieEntity(isFavorite = it in listOf(0, 2, 4, 5, 9), playlistId = id, title = films[it % 15] + if (it < 15) "" else " ${it / 15 + 1}", category = genres[it % 6], posterUrl = img("film${it % 15}"), backdropUrl = "", streamUrl = "http://127.0.0.1:1/m$it", year = 2018 + it % 8, genre = genres[it % 6], rating = 7.1 + (it % 9) * 0.2, durationMinutes = 94 + it % 40, director = "", cast = "", description = "Au bout d'un long voyage, deux inconnus suivent la lumière et découvrent une ville que personne n'avait dessinée sur les cartes.") },
+                (0 until 240).map { LiveChannelEntity(playlistId = id, channelNumber = it + 1, name = noms[it % 12] + if (it < 12) "" else " ${it / 12 + 1}", category = cats[it % 12], logoUrl = img("logo${it % 12}"), streamUrl = "http://127.0.0.1:1/$it", epgChannelId = "c$it", isAdult = false, isFavorite = it in listOf(0, 1, 2, 3, 4, 6, 7, 8, 10, 12, 14, 15, 18)) },
+                (0 until 90).map { VodMovieEntity(isFavorite = it in listOf(0, 2, 4, 5, 9), playlistId = id, title = films[it % 15] + if (it < 15) "" else " ${it / 15 + 1}", category = genres[it % 6], posterUrl = img("film${it % 15}"), backdropUrl = "", streamUrl = "http://127.0.0.1:1/m$it", year = 2018 + it % 8, genre = genres[it % 6], rating = (71 + (it % 9) * 2) / 10.0, durationMinutes = 94 + it % 40, director = "", cast = "", description = "Au bout d'un long voyage, deux inconnus suivent la lumière et découvrent une ville que personne n'avait dessinée sur les cartes.") },
                 series.mapIndexed { i, t ->
-                    SeriesEntity(playlistId = id, title = t, category = genres[i % 6], posterUrl = img("serie$i"), backdropUrl = "", year = 2019 + i % 6, genre = genres[i % 6], rating = 7.4 + i * 0.1, seasonsCount = 2, description = "Une équipe veille sur la ville quand tout le monde dort.") to
+                    SeriesEntity(playlistId = id, title = t, category = genres[i % 6], posterUrl = img("serie$i"), backdropUrl = "", year = 2019 + i % 6, genre = genres[i % 6], rating = (74 + i) / 10.0, seasonsCount = 2, description = "Une équipe veille sur la ville quand tout le monde dort.") to
                         (1..8).map { e -> EpisodeEntity(seriesId = 0, seasonNumber = 1, episodeNumber = e, title = listOf("Pilote", "Le signal", "Marée basse", "La lettre", "Minuit", "Le pont", "Brume", "Retour")[e - 1], overview = "", durationMinutes = 42 + e, thumbnailUrl = "", streamUrl = "http://127.0.0.1:1/e$e") }
                 }
             )
