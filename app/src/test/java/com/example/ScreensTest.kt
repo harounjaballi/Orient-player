@@ -136,11 +136,6 @@ class ScreensTest {
             val view = rule.activity.window.decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
-            if ("_" in name && name !in listOf("catalogue_home_hub", "home_hub", "catch_up", "live_tv", "catalogue_playlists")) {
-                val out = java.io.ByteArrayOutputStream()
-                Bitmap.createScaledBitmap(bitmap, 1100, 1100 * view.height / view.width, true).compress(Bitmap.CompressFormat.JPEG, 70, out)
-                android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP).chunked(3000).forEach { println("IMG:$name:$it") }
-            }
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
         }
     }

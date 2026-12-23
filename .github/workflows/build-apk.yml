@@ -2,7 +2,7 @@ name: Compiler l'APK
 
 on:
   push:
-    branches: [main, design-tous-ecrans]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
