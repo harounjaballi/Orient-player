@@ -162,11 +162,11 @@ class OrientRepository(
     }
 
     /** Met à jour les playlists dont le contenu date de plus de [maxAgeMillis]. */
-    suspend fun refreshPlaylists(maxAgeMillis: Long): List<String> {
+    suspend fun refreshPlaylists(maxAgeMillis: Long, identity: DeviceIdentity? = null): List<String> {
         val limit = System.currentTimeMillis() - maxAgeMillis
         return dao.getAllPlaylists()
             .filter { !it.isLocalFile && (it.lastUpdatedMillis == 0L || it.lastUpdatedMillis <= limit) }
-            .map { refreshPlaylist(it.id) }
+            .map { refreshPlaylist(it.id, identity) }
     }
 
     /** Avec [identity], un lien M3U refusé par un serveur Xtream est converti en playlist Xtream. */

@@ -14,9 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-      CLIENT_SITE_URL: ${{ secrets.CLIENT_SITE_URL }}
+      # Valeurs publiques, présentes dans chaque APK : l'accès aux données est contrôlé par la base (supabase/schema.sql).
+      SUPABASE_URL: https://isjuqfywlzwarxfdskjn.supabase.co
+      SUPABASE_ANON_KEY: sb_publishable_4Zn2Sv3H_gwRVTrLGWU8Vg_34WSRWqZ
+      CLIENT_SITE_URL: https://orient-player-client.vercel.app
       ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
     steps:
       - uses: actions/checkout@v4
@@ -29,10 +30,6 @@ jobs:
           gradle-version: 9.3.1
       - name: Préparer la configuration
         run: |
-          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
-            printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\nCLIENT_SITE_URL=%s\n' \
-              "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "${CLIENT_SITE_URL:-aucun}" > .env
-          fi
           if [ -n "$ANDROID_KEYSTORE" ]; then
             printf '%s' "$ANDROID_KEYSTORE" | tr -d '[:space:]' | base64 -d > debug.keystore
             echo "Clé de signature fixe : l'APK peut mettre à jour la version installée." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -42,8 +39,15 @@ jobs:
               -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep 'SHA256:'
-      - name: Compiler et tester
-        run: gradle --no-configuration-cache :app:testDebugUnitTest :app:assembleDebug
+      # Les tests tournent sans serveur, pour ne jamais créer d'appareils fictifs dans la base en ligne.
+      - name: Tester
+        run: gradle --no-configuration-cache :app:testDebugUnitTest
+      - name: Compiler l'APK relié au serveur
+        run: |
+          printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\nCLIENT_SITE_URL=%s\n' \
+            "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$CLIENT_SITE_URL" > .env
+          gradle --no-configuration-cache :app:assembleDebug
+          unzip -p app/build/outputs/apk/debug/app-debug.apk 'classes*.dex' | grep -aq "isjuqfywlzwarxfdskjn" && echo "APK relié au serveur"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
