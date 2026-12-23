@@ -140,7 +140,7 @@ class OrientRepository(
             deviceMac = identity.virtualMac,
             name = name.trim().ifEmpty { "Playlist ${protocol.label}" },
             protocol = protocol.name,
-            serverUrl = serverUrl.trim(),
+            serverUrl = IptvProtocolService.normalizeUrl(serverUrl),
             username = username.trim(),
             password = password.trim(),
             stalkerMac = stalkerMac.trim().uppercase()
@@ -149,7 +149,17 @@ class OrientRepository(
             val cloudId = if (SupabaseService.isConfigured()) SupabaseService.savePlaylist(identity, playlist) else null
             dao.insertPlaylist(playlist.copy(cloudId = cloudId.orEmpty()))
         }
-        return refreshPlaylist(id)
+        val message = refreshPlaylist(id)
+        val saved = dao.getPlaylist(id)
+        val xtream = IptvProtocolService.xtreamCredentials(playlist.serverUrl)
+        if (protocol != PlaylistProtocol.M3U || saved == null || saved.lastError.isEmpty() || xtream == null) return message
+
+        // Certains serveurs Xtream désactivent le lien M3U : le même compte fonctionne alors en mode Xtream.
+        val reachable = IptvProtocolService.fetchCatalog(
+            playlist.copy(protocol = PlaylistProtocol.XTREAM.name, serverUrl = xtream.first, username = xtream.second, password = xtream.third)
+        ).isSuccess
+        if (!reachable || !deletePlaylist(identity, saved)) return message
+        return addPlaylist(identity, name, PlaylistProtocol.XTREAM, xtream.first, xtream.second, xtream.third, "")
     }
 
     /** Met à jour les playlists dont le contenu date de plus de [maxAgeMillis]. */

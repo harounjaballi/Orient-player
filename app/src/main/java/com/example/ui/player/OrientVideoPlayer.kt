@@ -131,7 +131,7 @@ fun OrientFullscreenVideoPlayer(
     var availableSubtitles by remember { mutableStateOf(listOf("Désactivés", "Français (Complet)", "English (CC)", "العربية")) }
 
     val exoPlayer = remember(context) {
-        ExoPlayer.Builder(context)
+        iptvPlayerBuilder(context)
             .setSeekBackIncrementMs(10_000L)
             .setSeekForwardIncrementMs(10_000L)
             .build()
@@ -808,7 +808,7 @@ fun OrientMiniPlayerPreview(
     var isBuffering by remember { mutableStateOf(true) }
 
     val miniPlayer = remember(context) {
-        ExoPlayer.Builder(context).build().apply {
+        iptvPlayerBuilder(context).build().apply {
             playWhenReady = true
             volume = 0.85f
         }

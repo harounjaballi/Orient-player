@@ -156,6 +156,25 @@ class PlaylistImportTest {
     }
 
     @Test
+    fun unLienM3uDesactivePasseEnXtream(): Unit = runBlocking {
+        // Le serveur répond autre chose qu'une playlist sur get.php, mais son API Xtream fonctionne.
+        val link = " ${base.replace("http", "Http")}/get.php?username=u&password=p&type=m3u_plus "
+        assertEquals(
+            "« Playlist Xtream » : 3 chaînes, 1 films, 1 séries".substringAfter(" : "),
+            repository.addPlaylist(identity, "", PlaylistProtocol.M3U, link, "", "", "").substringAfter(" : ")
+        )
+        val saved = repository.allPlaylists.first().single()
+        assertEquals(listOf("XTREAM", base, "u", "p"), listOf(saved.protocol, saved.serverUrl, saved.username, saved.password))
+    }
+
+    @Test
+    fun correctionDesLiens() {
+        assertEquals("http://a.tv:80/x.m3u", IptvProtocolService.normalizeUrl(" a.tv:80/x.m3u\n"))
+        assertEquals("https://A.tv/x", IptvProtocolService.normalizeUrl("Https://A.tv/x"))
+        assertNull(IptvProtocolService.xtreamCredentials("http://a.tv/liste.m3u"))
+    }
+
+    @Test
     fun leReplayUtiliseLHeureDuServeur(): Unit = runBlocking {
         val playlist = PlaylistConfigEntity(id = 1, deviceMac = "", name = "", protocol = "XTREAM", serverUrl = base, username = "u", password = "p")
         val channel = LiveChannelEntity(channelNumber = 1, name = "Sport 1", category = "Sport", logoUrl = "", streamUrl = "", remoteId = "10")

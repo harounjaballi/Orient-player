@@ -13,18 +13,23 @@ import com.example.data.local.VodMovieEntity
 import com.example.data.local.epgKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Reader
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 data class ParsedPlaylistData(
     val channels: List<LiveChannelEntity>,
@@ -59,8 +64,42 @@ object IptvProtocolService {
                 Result.success(catalog)
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception(describeError(e), e))
+        } catch (e: OutOfMemoryError) {
+            Result.failure(Exception("Playlist trop volumineuse pour la mémoire de cet appareil", e))
         }
+    }
+
+    private fun describeError(error: Exception): String = when (error) {
+        is UnknownHostException -> "Serveur introuvable. Vérifiez le lien et la connexion Internet"
+        is SocketTimeoutException -> "Le serveur met trop de temps à répondre"
+        is ConnectException -> "Connexion refusée par le serveur"
+        is SSLException -> "Connexion https impossible. Essayez avec http://"
+        is IllegalArgumentException -> "Lien incorrect"
+        else -> error.localizedMessage ?: "Erreur inconnue (${error.javaClass.simpleName})"
+    }
+
+    /** Corrige un lien saisi au clavier du téléphone : espaces, « Http:// » ou préfixe oublié. */
+    fun normalizeUrl(input: String): String {
+        val url = input.filterNot { it.isWhitespace() }
+        val scheme = url.substringBefore("://", "").lowercase()
+        return when {
+            url.isEmpty() -> ""
+            scheme.isEmpty() -> "http://$url"
+            else -> "$scheme://${url.substringAfter("://")}"
+        }
+    }
+
+    fun looksLikeM3uUrl(url: String): Boolean =
+        listOf(".m3u", "get.php", "type=m3u").any { url.contains(it, ignoreCase = true) }
+
+    /** Serveur, utilisateur et mot de passe contenus dans un lien M3U fourni par un serveur Xtream. */
+    fun xtreamCredentials(url: String): Triple<String, String, String>? {
+        val parsed = url.toHttpUrlOrNull() ?: return null
+        val username = parsed.queryParameter("username").orEmpty()
+        val password = parsed.queryParameter("password").orEmpty()
+        if (!parsed.encodedPath.endsWith("/get.php") || username.isEmpty() || password.isEmpty()) return null
+        return Triple(url.substringBefore("/get.php"), username, password)
     }
 
     // --- M3U ---
@@ -79,7 +118,7 @@ object IptvProtocolService {
                 },
                 playlist.id
             )
-            if (!hasM3uHeader) throw Exception("Le fichier distant ne contient pas d'en-tête M3U valide")
+            if (!hasM3uHeader) throw Exception("Ce lien ne renvoie pas une playlist M3U")
             parsed
         }
 
@@ -463,7 +502,7 @@ object IptvProtocolService {
     // --- OUTILS ---
 
     private fun <T> get(url: String, headers: Map<String, String> = emptyMap(), read: (Response) -> T): T {
-        val request = Request.Builder().url(url.trim()).header("User-Agent", "OrientPlayer/2.0 (Android; IPTV)")
+        val request = Request.Builder().url(url.trim())
         headers.forEach { (name, value) -> request.header(name, value) }
         return httpClient.newCall(request.build()).execute().use { response ->
             if (!response.isSuccessful) throw Exception("Le serveur a répondu avec l'erreur HTTP ${response.code}")
