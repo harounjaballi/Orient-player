@@ -13,7 +13,11 @@ import com.example.data.remote.IptvProtocolService
 import com.example.data.remote.RadioService
 import com.example.data.repository.OrientRepository
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -158,11 +162,22 @@ class PlaylistImportTest {
     @Test
     fun unLienM3uDesactivePasseEnXtream(): Unit = runBlocking {
         // Le serveur répond autre chose qu'une playlist sur get.php, mais son API Xtream fonctionne.
+        // Pendant tout l'essai, la playlist reste « en cours » et aucune erreur n'est enregistrée.
+        val errorsSeen = mutableListOf<String>()
+        val watcher = launch(Dispatchers.IO) {
+            repository.allPlaylists.collect { list -> errorsSeen += list.map { it.lastError }.filter { it.isNotEmpty() } }
+        }
+        val importing = async(Dispatchers.IO) { repository.importingIds.first { it.isNotEmpty() } }
         val link = " ${base.replace("http", "Http")}/get.php?username=u&password=p&type=m3u_plus "
         assertEquals(
             "« Playlist Xtream » : 3 chaînes, 1 films, 1 séries".substringAfter(" : "),
             repository.addPlaylist(identity, "", PlaylistProtocol.M3U, link, "", "", "").substringAfter(" : ")
         )
+        assertEquals(1, importing.await().size)
+        assertTrue(repository.importingIds.value.isEmpty())
+        delay(300)
+        watcher.cancel()
+        assertEquals(emptyList<String>(), errorsSeen)
         val saved = repository.allPlaylists.first().single()
         assertEquals(listOf("XTREAM", base, "u", "p"), listOf(saved.protocol, saved.serverUrl, saved.username, saved.password))
     }

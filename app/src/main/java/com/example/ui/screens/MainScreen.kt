@@ -108,6 +108,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val currentDeviceRecord by viewModel.device.collectAsStateWithLifecycle()
     val deviceStatus by viewModel.deviceStatus.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val importingPlaylistIds by viewModel.importingPlaylistIds.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val channels by viewModel.channels.collectAsStateWithLifecycle()
     val visibleChannels by viewModel.visibleChannels.collectAsStateWithLifecycle()
@@ -278,6 +279,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                         searchQuery = searchQuery,
                         parentalEnabled = parentalEnabled,
                         isAdultUnlocked = isAdultUnlocked,
+                        isImporting = importingPlaylistIds.isNotEmpty(),
                         tabTitle = { tabTitleForLang(it, language) },
                         onSelectTab = { viewModel.selectTab(it) },
                         onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
@@ -364,6 +366,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                         playlists = playlists,
                         clientSiteUrl = BuildConfig.CLIENT_SITE_URL,
                         isRefreshing = isRefreshing,
+                        importingIds = importingPlaylistIds,
                         onAdd = { name, protocol, url, user, pass, mac -> viewModel.addPlaylist(name, protocol, url, user, pass, mac) },
                         onImportFile = { viewModel.importM3uFile(it) },
                         onRefresh = { viewModel.syncNow() },
