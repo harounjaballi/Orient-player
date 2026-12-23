@@ -173,7 +173,8 @@ function PlaylistForm({ initial, busy, onSave, onCancel }: {
       </label>
       <label>Nom<input name="name" maxLength={80} placeholder="Ma playlist" defaultValue={initial?.name} /></label>
       <label>{protocol === 'M3U' ? 'Lien du fichier M3U' : 'Adresse du serveur'}
-        <input name="server_url" type="url" required placeholder="http://exemple.com:8080" defaultValue={initial?.server_url} />
+        <input name="server_url" type="url" required placeholder="http://exemple.com:8080" defaultValue={initial?.server_url}
+          onChange={(event) => { if (/\.m3u|get\.php/i.test(event.target.value)) setProtocol('M3U') }} />
       </label>
       {protocol === 'XTREAM' && <>
         <label>Nom d’utilisateur<input name="username" required autoComplete="off" defaultValue={initial?.username} /></label>

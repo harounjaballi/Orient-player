@@ -284,7 +284,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
                 _autoUpdatePlaylist.value -> PLAYLIST_MAX_AGE_MS
                 else -> NEVER_UPDATED_ONLY
             }
-            if (repository.isDeviceActive(_deviceIdentity.value.virtualMac)) repository.refreshPlaylists(maxAge) else emptyList()
+            if (repository.isDeviceActive(_deviceIdentity.value.virtualMac)) repository.refreshPlaylists(maxAge, _deviceIdentity.value) else emptyList()
         } finally {
             _isRefreshing.value = false
         }

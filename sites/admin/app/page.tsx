@@ -37,6 +37,7 @@ export default function Page() {
 function Login() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [visible, setVisible] = useState(false)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -44,7 +45,11 @@ function Login() {
     setBusy(true)
     setError('')
     const result = await supabase.auth.signInWithPassword({ email: String(data.get('email')), password: String(data.get('password')) })
-    if (result.error) setError('Connexion refusée. Vérifiez l’adresse e-mail et le mot de passe.')
+    if (result.error) {
+      setError(result.error.code === 'invalid_credentials'
+        ? 'E-mail ou mot de passe incorrect. Affichez le mot de passe pour vérifier ce que le navigateur a rempli.'
+        : 'Connexion impossible pour le moment. Vérifiez Internet, puis réessayez dans quelques minutes.')
+    }
     setBusy(false)
   }
 
@@ -56,7 +61,10 @@ function Login() {
         {error && <p role="alert" className="notice bad">{error}</p>}
         <form onSubmit={submit}>
           <label>E-mail<input name="email" type="email" required autoComplete="username" /></label>
-          <label>Mot de passe<input name="password" type="password" required autoComplete="current-password" /></label>
+          <label>Mot de passe<input name="password" type={visible ? 'text' : 'password'} required autoComplete="current-password" /></label>
+          <button type="button" aria-pressed={visible} onClick={() => setVisible(!visible)}>
+            {visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+          </button>
           <button className="primary" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</button>
         </form>
       </section>
