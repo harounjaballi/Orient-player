@@ -29,5 +29,7 @@ l'APK est dans la section **Artifacts** de l'exécution.
 
 Sans ces secrets, l'APK fonctionne en mode local : aucun abonnement n'est contrôlé.
 
-L'APK produit est une version de test, signée avec une clé différente à chaque compilation : désinstallez l'ancienne
-version avant d'installer la nouvelle. Pour distribuer l'app, compilez une version `release` signée avec votre propre clé.
+### Mises à jour de l'APK
+Le secret `ANDROID_KEYSTORE` contient la clé de signature en base64. Tant qu'il ne change pas, chaque nouvel APK
+s'installe par-dessus l'ancien, sans perdre les playlists. Conservez une copie de cette clé hors de GitHub et ne la
+publiez jamais : sans elle, les appareils devront désinstaller l'app avant toute mise à jour.

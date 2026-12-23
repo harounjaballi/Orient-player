@@ -16,8 +16,10 @@ android {
     applicationId = "com.aistudio.orientplayer.vqrxmk"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    // Augmente à chaque compilation GitHub, pour qu'un nouvel APK s'installe par-dessus l'ancien.
+    val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+    versionCode = buildNumber
+    versionName = "1.0.$buildNumber"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
