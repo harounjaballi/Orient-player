@@ -8,6 +8,7 @@ export const PATHS = {
   playlist: { fr: '/playlist', en: '/en/playlist' },
   download: { fr: '/telechargement', en: '/en/download' },
   contact: { fr: '/contact', en: '/en/contact' },
+  legal: { fr: '/mentions-legales', en: '/en/legal' },
 }
 
 export const alternates = (page: keyof typeof PATHS, lang: Lang) => ({ canonical: PATHS[page][lang], languages: PATHS[page] })

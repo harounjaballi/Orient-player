@@ -72,6 +72,7 @@ nav a:hover { color: #fff; } nav a[aria-current] { color: #fff; box-shadow: inse
 .start h3 { margin-bottom: 8px; }
 
 /* Pages */
+.legal h2 { font-size: 22px; margin: 40px 0 12px; } .legal ul { margin: 0 0 14px; padding-left: 20px; max-width: 62ch; } .legal li { margin-bottom: 6px; } footer .row { gap: 24px; align-items: flex-start; }
 .page { width: min(1080px, 100% - 40px); margin: 0 auto; padding: 60px 0 96px; } .page.medium { width: min(780px, 100% - 40px); }
 .page h1 { font-size: clamp(34px, 4.4vw, 50px); margin-bottom: 20px; } .title h1 { margin: 0; } .title { margin-bottom: 28px; }
 .lead { font-size: 20px; } .login { display: grid; grid-template-columns: 1fr minmax(0, 440px); gap: 40px 72px; align-items: start; } .login h2 { font-size: 21px; margin: 32px 0 10px; }
