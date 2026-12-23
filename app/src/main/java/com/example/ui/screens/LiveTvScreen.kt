@@ -124,7 +124,7 @@ fun LiveTvScreen(
         }
     }
 
-    val activeChannel = selectedChannel ?: filteredChannels.firstOrNull() ?: channels.firstOrNull()
+    val activeChannel = selectedChannel
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Category Filter Bar with Electric Blue -> Turquoise Active Gradient Pills
@@ -445,7 +445,8 @@ private fun LiveChannelRowCard(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 Text(
-                    text = "${channel.currentProgramStart} • ${channel.currentProgramTitle}",
+                    text = if (channel.currentProgramTitle.isEmpty()) channel.category
+                    else "${channel.currentProgramStart} • ${channel.currentProgramTitle}",
                     style = MaterialTheme.typography.bodySmall,
                     color = OrientTextSecondary,
                     maxLines = 1,
@@ -454,7 +455,7 @@ private fun LiveChannelRowCard(
 
                 Spacer(modifier = Modifier.height(5.dp))
 
-                LinearProgressIndicator(
+                if (channel.currentProgramTitle.isNotEmpty()) LinearProgressIndicator(
                     progress = { channel.currentProgramProgress },
                     color = if (isSelected) OrientTurquoise else OrientElectricBlue,
                     trackColor = OrientMidnightDark,
@@ -549,7 +550,8 @@ private fun LiveChannelEpgDetailPanel(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = "EPG EN DIRECT • ${channel.currentProgramStart} - ${channel.currentProgramEnd}",
+                                    text = if (channel.currentProgramStart.isEmpty()) "EN DIRECT"
+                                    else "EN DIRECT • ${channel.currentProgramStart} - ${channel.currentProgramEnd}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = OrientEmerald,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -586,7 +588,7 @@ private fun LiveChannelEpgDetailPanel(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = channel.currentProgramTitle,
+                        text = channel.currentProgramTitle.ifEmpty { channel.name },
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
@@ -595,7 +597,9 @@ private fun LiveChannelEpgDetailPanel(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = channel.currentProgramDesc,
+                        text = channel.currentProgramDesc.ifEmpty {
+                            if (channel.currentProgramTitle.isEmpty()) "Guide TV non disponible pour cette chaîne" else ""
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = OrientTextSecondary,
                         maxLines = 2,
@@ -630,7 +634,7 @@ private fun LiveChannelEpgDetailPanel(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "À SUIVRE (${channel.nextProgramTime}) : ${channel.nextProgramTitle}",
+                            text = channel.nextProgramLabel(),
                             style = MaterialTheme.typography.labelMedium,
                             color = OrientGold,
                             maxLines = 1,
@@ -662,7 +666,7 @@ private fun LiveChannelCompactPreviewCard(
         OrientMiniPlayerPreview(
             streamUrl = channel.streamUrl,
             channelName = channel.name,
-            programTitle = "${channel.currentProgramStart}-${channel.currentProgramEnd} • ${channel.currentProgramTitle}",
+            programTitle = channel.currentProgramTitle,
             onOpenFullscreen = onOpenFullscreen,
             onZapChannel = onZapChannel,
             modifier = Modifier
@@ -685,14 +689,14 @@ private fun LiveChannelCompactPreviewCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "EN COURS : ${channel.currentProgramTitle}",
+                        text = channel.currentProgramTitle.ifEmpty { channel.name },
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "À SUIVRE (${channel.nextProgramTime}) : ${channel.nextProgramTitle}",
+                        text = channel.nextProgramLabel(),
                         style = MaterialTheme.typography.labelSmall,
                         color = OrientGold,
                         maxLines = 1,
@@ -712,3 +716,6 @@ private fun LiveChannelCompactPreviewCard(
         }
     }
 }
+
+private fun LiveChannelEntity.nextProgramLabel() =
+    if (nextProgramTitle.isEmpty()) "" else "À SUIVRE ($nextProgramTime) : $nextProgramTitle"

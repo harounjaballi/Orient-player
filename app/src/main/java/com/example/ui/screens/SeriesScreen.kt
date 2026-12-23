@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +46,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -79,7 +82,8 @@ import com.example.ui.theme.OrientTurquoise
 @Composable
 fun SeriesScreen(
     seriesList: List<SeriesEntity>,
-    allEpisodes: List<EpisodeEntity>,
+    episodes: List<EpisodeEntity>,
+    episodesMessage: String,
     selectedCategory: String,
     searchQuery: String,
     selectedSeriesDetail: SeriesEntity?,
@@ -147,13 +151,10 @@ fun SeriesScreen(
     }
 
     if (selectedSeriesDetail != null) {
-        val episodesForSeries = remember(allEpisodes, selectedSeriesDetail.id) {
-            allEpisodes.filter { it.seriesId == selectedSeriesDetail.id }
-                .sortedWith(compareBy<EpisodeEntity> { it.seasonNumber }.thenBy { it.episodeNumber })
-        }
         SeriesDetailDialog(
             series = selectedSeriesDetail,
-            episodes = episodesForSeries,
+            episodes = episodes,
+            message = episodesMessage,
             onDismiss = { onOpenSeriesDetail(null) },
             onPlayEpisode = { episode, resume ->
                 onOpenSeriesDetail(null)
@@ -199,12 +200,12 @@ fun SeriesPosterCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
+                    if (series.seasonsCount == 0) Spacer(modifier = Modifier.width(1.dp)) else Surface(
                         color = OrientElectricBlue,
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = "${series.seasonsCount} Saisons",
+                            text = if (series.seasonsCount == 1) "1 saison" else "${series.seasonsCount} saisons",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
@@ -238,7 +239,7 @@ fun SeriesPosterCard(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "★ ${series.rating} • ${series.genre}",
+                    text = if (series.rating > 0) "★ ${series.rating} • ${series.genre}" else series.genre,
                     style = MaterialTheme.typography.bodySmall,
                     color = OrientTurquoise,
                     maxLines = 1,
@@ -253,6 +254,7 @@ fun SeriesPosterCard(
 private fun SeriesDetailDialog(
     series: SeriesEntity,
     episodes: List<EpisodeEntity>,
+    message: String,
     onDismiss: () -> Unit,
     onPlayEpisode: (EpisodeEntity, Boolean) -> Unit,
     onToggleFavorite: () -> Unit
@@ -261,6 +263,9 @@ private fun SeriesDetailDialog(
         episodes.map { it.seasonNumber }.distinct().sorted().ifEmpty { listOf(1) }
     }
     var selectedSeason by remember { mutableIntStateOf(seasons.first()) }
+    LaunchedEffect(seasons) {
+        if (selectedSeason !in seasons) selectedSeason = seasons.first()
+    }
     val seasonEpisodes = remember(episodes, selectedSeason) {
         episodes.filter { it.seasonNumber == selectedSeason }
     }
@@ -324,7 +329,11 @@ private fun SeriesDetailDialog(
                             .padding(horizontal = 20.dp, vertical = 12.dp)
                     ) {
                         Text(
-                            text = "${series.year} • ${series.seasonsCount} Saisons • ★ ${series.rating} • Passage auto à l'épisode suivant actif",
+                            text = listOfNotNull(
+                                series.year.takeIf { it > 0 }?.toString(),
+                                series.genre,
+                                series.rating.takeIf { it > 0 }?.let { "★ $it" }
+                            ).joinToString(" • "),
                             style = MaterialTheme.typography.labelSmall,
                             color = OrientTurquoise
                         )
@@ -353,7 +362,12 @@ private fun SeriesDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState())
+                    ) {
                         seasons.forEach { seasonNum ->
                             OrientGradientPill(
                                 selected = selectedSeason == seasonNum,
@@ -382,6 +396,15 @@ private fun SeriesDetailDialog(
                             )
                         }
                     }
+                }
+
+                if (episodes.isEmpty() && message.isNotEmpty()) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OrientTextSecondary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                    )
                 }
 
                 // Episodes List
@@ -464,7 +487,7 @@ private fun SeriesDetailDialog(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "${ep.durationMinutes} min",
+                                            text = if (ep.durationMinutes > 0) "${ep.durationMinutes} min" else "",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = OrientTurquoise
                                         )

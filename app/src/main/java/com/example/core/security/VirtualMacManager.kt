@@ -8,15 +8,13 @@ import android.provider.Settings
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 data class DeviceIdentity(
+    /** Secret prouvant l'identité de l'appareil auprès du serveur : ne jamais l'afficher. */
     val installationId: String,
     val virtualMac: String,
     val activationCode: String,
     val deviceKey: String,
-    val securityToken: String,
     val deviceModel: String,
     val deviceType: String
 )
@@ -27,7 +25,6 @@ object VirtualMacManager {
     private const val KEY_VIRTUAL_MAC = "virtual_mac"
     private const val KEY_ACTIVATION_CODE = "activation_code"
     private const val KEY_DEVICE_KEY = "device_key"
-    private const val HMAC_SECRET = "ORIENT_PLAYER_IPTV_HMAC_2026_SECURE_SALT"
 
     fun getOrCreateDeviceIdentity(context: Context): DeviceIdentity {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -77,7 +74,6 @@ object VirtualMacManager {
                 .apply()
         }
 
-        val securityToken = computeHmacToken(virtualMac, activationCode, installationId)
         val deviceType = detectDeviceType(context)
         val deviceModel = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
 
@@ -86,49 +82,9 @@ object VirtualMacManager {
             virtualMac = virtualMac,
             activationCode = activationCode,
             deviceKey = deviceKey,
-            securityToken = securityToken,
             deviceModel = deviceModel,
             deviceType = deviceType
         )
-    }
-
-    fun regenerateIdentity(context: Context): DeviceIdentity {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val randomSeed = "orient-reset-${UUID.randomUUID()}-${System.currentTimeMillis()}"
-        val hash = sha256Bytes(randomSeed)
-        val installationId = UUID.randomUUID().toString().uppercase(Locale.ROOT)
-        val b3 = String.format(Locale.ROOT, "%02X", hash[0].toInt() and 0xFF)
-        val b4 = String.format(Locale.ROOT, "%02X", hash[1].toInt() and 0xFF)
-        val b5 = String.format(Locale.ROOT, "%02X", hash[2].toInt() and 0xFF)
-        val virtualMac = "00:1A:79:$b3:$b4:$b5"
-
-        val codeInt = ((hash[3].toInt() and 0xFF) shl 16) or
-            ((hash[4].toInt() and 0xFF) shl 8) or
-            (hash[5].toInt() and 0xFF)
-        val sixDigits = (codeInt % 900000) + 100000
-        val activationCode = "${sixDigits / 1000}-${String.format(Locale.ROOT, "%03d", sixDigits % 1000)}"
-        val deviceKey = String.format(Locale.ROOT, "%06d", ((hash[6].toInt() and 0xFF) * 3137) % 900000 + 100000)
-
-        prefs.edit()
-            .putString(KEY_INSTALLATION_ID, installationId)
-            .putString(KEY_VIRTUAL_MAC, virtualMac)
-            .putString(KEY_ACTIVATION_CODE, activationCode)
-            .putString(KEY_DEVICE_KEY, deviceKey)
-            .apply()
-
-        return getOrCreateDeviceIdentity(context)
-    }
-
-    fun computeHmacToken(mac: String, code: String, installId: String): String {
-        return try {
-            val macAlgo = Mac.getInstance("HmacSHA256")
-            val secretKey = SecretKeySpec(HMAC_SECRET.toByteArray(Charsets.UTF_8), "HmacSHA256")
-            macAlgo.init(secretKey)
-            val digest = macAlgo.doFinal("$mac|$code|$installId".toByteArray(Charsets.UTF_8))
-            digest.take(12).joinToString("") { String.format(Locale.ROOT, "%02x", it) }
-        } catch (_: Exception) {
-            "tok_${mac.replace(":", "").lowercase(Locale.ROOT)}"
-        }
     }
 
     private fun detectDeviceType(context: Context): String {

@@ -58,6 +58,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.core.security.DeviceIdentity
 import com.example.core.security.QrCodeGenerator
 import com.example.data.local.DeviceEntity
+import com.example.data.local.DeviceStatus
 import com.example.data.local.SubscriptionPlan
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OrientBorderBlue
@@ -78,10 +79,10 @@ import java.util.Locale
 fun ActivationMacDialog(
     identity: DeviceIdentity,
     deviceRecord: DeviceEntity?,
-    supabaseStatus: String,
+    deviceStatus: String,
+    serverStatus: String,
     onDismiss: () -> Unit,
     onSyncBackend: () -> Unit,
-    onOpenAdminPanel: () -> Unit,
     onCopyFeedback: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -95,13 +96,16 @@ fun ActivationMacDialog(
     }
 
     val dateFormatter = remember { SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE) }
-    val statusStr = deviceRecord?.status ?: "ACTIVE"
+    val statusLabel = DeviceStatus.entries.find { it.name == deviceStatus }?.label ?: deviceStatus
     val planLabel = SubscriptionPlan.entries.find { it.name == deviceRecord?.subscriptionPlan }?.label
-        ?: "Abonnement 12 Mois"
-    val expDateFormatted = if (deviceRecord != null) {
-        dateFormatter.format(Date(deviceRecord.expirationDateMillis))
-    } else {
-        "Permanent"
+    val statusLine = buildString {
+        append("Statut : $statusLabel")
+        if (planLabel != null) append(" • $planLabel")
+        if (deviceRecord != null && deviceRecord.expirationDateMillis > 0L &&
+            deviceRecord.subscriptionPlan != SubscriptionPlan.PERMANENT.name
+        ) {
+            append(" (expire le ${dateFormatter.format(Date(deviceRecord.expirationDateMillis))})")
+        }
     }
 
     Dialog(
@@ -322,12 +326,6 @@ fun ActivationMacDialog(
                                 .border(1.dp, OrientBorderBlue, RoundedCornerShape(12.dp))
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
-                                Text(
-                                    text = "ID D'INSTALLATION UNIQUE : ${identity.installationId}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = OrientTextSecondary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Default.Tv,
@@ -337,7 +335,7 @@ fun ActivationMacDialog(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "${identity.deviceType} • ${identity.deviceModel} • Token HMAC: ${identity.securityToken}",
+                                        text = "${identity.deviceType} • ${identity.deviceModel}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color.White
                                     )
@@ -366,20 +364,20 @@ fun ActivationMacDialog(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Icon(
-                                imageVector = if (statusStr == "ACTIVE") Icons.Default.CheckCircle else Icons.Default.Security,
+                                imageVector = if (deviceStatus == DeviceStatus.ACTIVE.name) Icons.Default.CheckCircle else Icons.Default.Security,
                                 contentDescription = null,
-                                tint = if (statusStr == "ACTIVE") OrientEmerald else OrientCoralRed,
+                                tint = if (deviceStatus == DeviceStatus.ACTIVE.name) OrientEmerald else OrientCoralRed,
                                 modifier = Modifier.size(28.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Statut : $statusStr • $planLabel (Expire le $expDateFormatted)",
+                                    text = statusLine,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = supabaseStatus,
+                                    text = serverStatus,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = OrientTextSecondary
                                 )
@@ -394,17 +392,6 @@ fun ActivationMacDialog(
                                 Icon(Icons.Default.Sync, contentDescription = null, tint = OrientTurquoise, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Vérifier Activation", color = Color.White)
-                            }
-
-                            Button(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenAdminPanel()
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = OrientElectricBlue),
-                                modifier = Modifier.testTag("open_admin_from_mac_button")
-                            ) {
-                                Text("Panneau Admin")
                             }
                         }
                     }

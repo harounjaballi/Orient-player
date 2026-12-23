@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 enum class DeviceStatus(val label: String) {
@@ -16,7 +17,7 @@ enum class SubscriptionPlan(val label: String, val durationDays: Int) {
     MONTH_3("Abonnement 3 Mois", 90),
     MONTH_6("Abonnement 6 Mois", 180),
     MONTH_12("Abonnement 12 Mois", 365),
-    TRIAL_7D("Essai 7 Jours", 7)
+    TRIAL("Période d'essai", 7)
 }
 
 enum class PlaylistProtocol(val label: String) {
@@ -57,7 +58,10 @@ data class PlaylistConfigEntity(
     val channelCount: Int = 0,
     val vodCount: Int = 0,
     val seriesCount: Int = 0,
-    val lastUpdatedMillis: Long = System.currentTimeMillis()
+    val lastUpdatedMillis: Long = 0L,
+    val cloudId: String = "", // identifiant côté Supabase, vide si locale
+    val epgUrl: String = "",
+    val lastError: String = ""
 )
 
 @Entity(tableName = "live_channels")
@@ -71,18 +75,19 @@ data class LiveChannelEntity(
     val streamUrl: String,
     val streamFormat: String = "HLS", // HLS, MPEG-TS, MP4
     val epgChannelId: String = "",
-    val currentProgramTitle: String,
-    val currentProgramDesc: String,
-    val currentProgramStart: String,
-    val currentProgramEnd: String,
-    val currentProgramProgress: Float,
-    val nextProgramTitle: String,
-    val nextProgramTime: String,
+    val currentProgramTitle: String = "",
+    val currentProgramDesc: String = "",
+    val currentProgramStart: String = "",
+    val currentProgramEnd: String = "",
+    val currentProgramProgress: Float = 0f,
+    val nextProgramTitle: String = "",
+    val nextProgramTime: String = "",
     val hasCatchUp: Boolean = false,
     val catchUpDays: Int = 0,
     val isAdult: Boolean = false,
     val isFavorite: Boolean = false,
-    val lastWatchedMillis: Long = 0L
+    val lastWatchedMillis: Long = 0L,
+    val remoteId: String = "" // stream_id Xtream
 )
 
 @Entity(tableName = "vod_movies")
@@ -104,7 +109,8 @@ data class VodMovieEntity(
     val isFavorite: Boolean = false,
     val resumePositionMs: Long = 0L,
     val totalDurationMs: Long = 0L,
-    val lastWatchedMillis: Long = 0L
+    val lastWatchedMillis: Long = 0L,
+    val isAdult: Boolean = false
 )
 
 @Entity(tableName = "series")
@@ -122,10 +128,12 @@ data class SeriesEntity(
     val description: String,
     val isFavorite: Boolean = false,
     val lastWatchedEpisodeId: Long = 0L,
-    val lastWatchedMillis: Long = 0L
+    val lastWatchedMillis: Long = 0L,
+    val remoteId: String = "", // series_id Xtream
+    val isAdult: Boolean = false
 )
 
-@Entity(tableName = "episodes")
+@Entity(tableName = "episodes", indices = [Index("seriesId")])
 data class EpisodeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val seriesId: Long,
@@ -140,27 +148,30 @@ data class EpisodeEntity(
     val totalDurationMs: Long = 0L
 )
 
-@Entity(tableName = "catchup_programs")
-data class CatchUpProgramEntity(
+/** Programme du guide TV. [epgKey] relie le programme à une chaîne, voir [LiveChannelEntity.epgKey]. */
+@Entity(tableName = "epg_programs", indices = [Index("epgKey"), Index("endMillis")])
+data class EpgProgramEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val channelId: Long,
+    val playlistId: Long,
+    val epgKey: String,
+    val title: String,
+    val description: String,
+    val startMillis: Long,
+    val endMillis: Long
+)
+
+val LiveChannelEntity.epgKey: String
+    get() = if (remoteId.isNotEmpty()) "$playlistId|x|$remoteId" else "$playlistId|m|${epgChannelId.lowercase()}"
+
+/** Émission disponible en replay, chargée à la demande depuis le serveur. */
+data class CatchUpProgram(
+    val id: Long,
     val channelName: String,
     val channelLogo: String,
     val category: String,
     val title: String,
     val description: String,
-    val dayLabel: String, // "Aujourd'hui", "Hier", "Il y a 2 jours"
+    val dayLabel: String,
     val timeSlot: String,
-    val durationMinutes: Int,
     val streamUrl: String
-)
-
-@Entity(tableName = "activation_logs")
-data class ActivationLogEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val deviceMac: String,
-    val actionType: String, // ACTIVATION, RENEWAL, BLOCK, PLAYLIST_SYNC, CONNEXION
-    val description: String,
-    val performedBy: String,
-    val timestampMillis: Long = System.currentTimeMillis()
 )

@@ -30,7 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.BuildConfig
 import com.example.data.local.DeviceStatus
 import com.example.ui.player.OrientFullscreenVideoPlayer
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -103,26 +105,35 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val showMacModal by viewModel.showMacActivationModal.collectAsStateWithLifecycle()
     val showQuickMenu by viewModel.showQuickMenuModal.collectAsStateWithLifecycle()
 
-    val devices by viewModel.devices.collectAsStateWithLifecycle()
+    val currentDeviceRecord by viewModel.device.collectAsStateWithLifecycle()
+    val deviceStatus by viewModel.deviceStatus.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val channels by viewModel.channels.collectAsStateWithLifecycle()
+    val visibleChannels by viewModel.visibleChannels.collectAsStateWithLifecycle()
+    val recommendedItems by viewModel.recommendedItems.collectAsStateWithLifecycle()
+    val radioStations by viewModel.radioStations.collectAsStateWithLifecycle()
+    val radiosMessage by viewModel.radiosMessage.collectAsStateWithLifecycle()
     val movies by viewModel.movies.collectAsStateWithLifecycle()
     val seriesList by viewModel.seriesList.collectAsStateWithLifecycle()
-    val allEpisodes by viewModel.allEpisodes.collectAsStateWithLifecycle()
+    val selectedEpisodes by viewModel.selectedEpisodes.collectAsStateWithLifecycle()
+    val episodesMessage by viewModel.episodesMessage.collectAsStateWithLifecycle()
     val catchUpPrograms by viewModel.catchUpPrograms.collectAsStateWithLifecycle()
-    val activationLogs by viewModel.activationLogs.collectAsStateWithLifecycle()
+    val catchUpChannel by viewModel.catchUpChannel.collectAsStateWithLifecycle()
+    val catchUpMessage by viewModel.catchUpMessage.collectAsStateWithLifecycle()
 
     val themeStyle by viewModel.themeStyle.collectAsStateWithLifecycle()
     val language by viewModel.language.collectAsStateWithLifecycle()
     val parentalEnabled by viewModel.parentalEnabled.collectAsStateWithLifecycle()
-    val parentalPin by viewModel.parentalPin.collectAsStateWithLifecycle()
     val isAdultUnlocked by viewModel.isAdultUnlockedSession.collectAsStateWithLifecycle()
     val autoUpdatePlaylist by viewModel.autoUpdatePlaylist.collectAsStateWithLifecycle()
     val cacheSizeLabel by viewModel.cacheSizeLabel.collectAsStateWithLifecycle()
-    val supabaseStatus by viewModel.supabaseStatus.collectAsStateWithLifecycle()
+    val serverStatus by viewModel.serverStatus.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
 
-    val currentDeviceRecord = devices.find { it.virtualMac == identity.virtualMac }
+    LaunchedEffect(currentTab) {
+        if (currentTab == OrientNavTab.RADIOS || currentTab == OrientNavTab.SEARCH) viewModel.loadRadios()
+    }
 
     if (fullscreenPlayback == null && currentTab != OrientNavTab.HOME_HUB) {
         BackHandler {
@@ -222,10 +233,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
             }
         }
 
-        val isDeviceSuspended = currentDeviceRecord != null &&
-            currentDeviceRecord.status != DeviceStatus.ACTIVE.name &&
+        val isDeviceSuspended = deviceStatus != DeviceStatus.ACTIVE.name &&
             currentTab != OrientNavTab.HOME_HUB &&
-            currentTab != OrientNavTab.ADMIN &&
             currentTab != OrientNavTab.SETTINGS
 
         Box(modifier = Modifier.weight(1f)) {
@@ -233,21 +242,22 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 SuspendedDeviceNotice(
                     virtualMac = identity.virtualMac,
                     activationCode = identity.activationCode,
-                    status = currentDeviceRecord?.status ?: "EXPIRED",
+                    status = deviceStatus,
                     onOpenMacModal = { viewModel.setShowMacActivationModal(true) },
-                    onOpenAdminDashboard = { viewModel.selectTab(OrientNavTab.ADMIN) }
+                    onCheckActivation = { viewModel.syncNow() }
                 )
             } else {
                 when (currentTab) {
                     OrientNavTab.HOME_HUB -> HomeHubScreen(
                         selectedCardIndex = selectedHomeCardIndex,
-                        recommendedItems = viewModel.recommendedItems,
+                        recommendedItems = recommendedItems,
                         virtualMac = identity.virtualMac,
                         onSelectCard = { index, targetTab ->
                             viewModel.selectHomeCardIndex(index)
                             viewModel.selectTab(targetTab)
                         },
-                        onPlayRecommended = { item -> viewModel.playRecommendedItem(item) },
+                        onPlayRecommended = { item -> viewModel.openRecommendedItem(item) },
+                        onOpenPlaylists = { viewModel.selectTab(OrientNavTab.PLAYLISTS) },
                         onSeeAllRecommended = { viewModel.selectTab(OrientNavTab.MOVIES) },
                         onOpenSettings = { viewModel.selectTab(OrientNavTab.SETTINGS) },
                         onOpenMacDialog = { viewModel.setShowMacActivationModal(true) }
@@ -280,7 +290,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
 
                     OrientNavTab.SERIES -> SeriesScreen(
                         seriesList = seriesList,
-                        allEpisodes = allEpisodes,
+                        episodes = selectedEpisodes,
+                        episodesMessage = episodesMessage,
                         selectedCategory = selectedSeriesCat,
                         searchQuery = searchQuery,
                         selectedSeriesDetail = selectedSeriesDetail,
@@ -291,18 +302,19 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     )
 
                     OrientNavTab.RADIOS -> RadiosScreen(
-                        stations = viewModel.radioStations,
+                        stations = radioStations,
+                        message = radiosMessage,
                         searchQuery = searchQuery,
                         onPlayStation = { viewModel.playRadioStation(it) }
                     )
 
                     OrientNavTab.FAVORITES -> FavoritesScreen(
-                        channels = channels,
+                        channels = visibleChannels,
                         movies = movies,
                         seriesList = seriesList,
                         onPlayChannel = { viewModel.selectChannel(it, true) },
-                        onOpenMovie = { viewModel.openMovieDetail(it) },
-                        onOpenSeries = { viewModel.openSeriesDetail(it) },
+                        onOpenMovie = { viewModel.selectTab(OrientNavTab.MOVIES); viewModel.openMovieDetail(it) },
+                        onOpenSeries = { viewModel.selectTab(OrientNavTab.SERIES); viewModel.openSeriesDetail(it) },
                         onToggleChannelFav = { viewModel.toggleChannelFavorite(it) },
                         onToggleMovieFav = { viewModel.toggleMovieFavorite(it) },
                         onToggleSeriesFav = { viewModel.toggleSeriesFavorite(it) }
@@ -310,10 +322,10 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
 
                     OrientNavTab.SEARCH -> GlobalSearchScreen(
                         searchQuery = searchQuery,
-                        channels = channels,
+                        channels = visibleChannels,
                         movies = movies,
                         seriesList = seriesList,
-                        radios = viewModel.radioStations,
+                        radios = radioStations,
                         onSearchChange = { viewModel.updateSearchQuery(it) },
                         onPlayChannel = { viewModel.selectChannel(it, true) },
                         onOpenMovie = {
@@ -328,29 +340,23 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     )
 
                     OrientNavTab.CATCH_UP -> CatchUpScreen(
+                        channels = visibleChannels,
+                        selectedChannel = catchUpChannel,
+                        message = catchUpMessage,
+                        onSelectChannel = { viewModel.selectCatchUpChannel(it) },
                         programs = catchUpPrograms,
                         searchQuery = searchQuery,
                         onPlayCatchUp = { viewModel.playCatchUpProgram(it) }
                     )
 
-                    OrientNavTab.ADMIN -> AdminDashboardScreen(
-                        currentIdentity = identity,
-                        devices = devices,
+                    OrientNavTab.PLAYLISTS -> PlaylistsScreen(
                         playlists = playlists,
-                        logs = activationLogs,
-                        supabaseStatus = supabaseStatus,
-                        onSyncSupabase = { viewModel.syncWithBackendNow() },
-                        onSaveDevice = { mac, name, model, type, plan, status ->
-                            viewModel.adminSaveDevice(mac, name, model, type, plan, status)
-                        },
-                        onChangeDeviceStatus = { dev, st -> viewModel.adminChangeDeviceStatus(dev, st) },
-                        onRenewSubscription = { dev, pl -> viewModel.adminRenewSubscription(dev, pl) },
-                        onAddPlaylist = { mac, name, proto, url, user, pass, stalkerMac, autoUpd ->
-                            viewModel.addPlaylistConfig(mac, name, proto, url, user, pass, stalkerMac, autoUpd)
-                        },
-                        onImportLocalM3u = { uri, name -> viewModel.importM3uFile(uri, name) },
-                        onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                        onPostMessage = { viewModel.postMessage(it) }
+                        clientSiteUrl = BuildConfig.CLIENT_SITE_URL,
+                        isRefreshing = isRefreshing,
+                        onAdd = { name, protocol, url, user, pass, mac -> viewModel.addPlaylist(name, protocol, url, user, pass, mac) },
+                        onImportFile = { viewModel.importM3uFile(it) },
+                        onRefresh = { viewModel.syncNow() },
+                        onDelete = { viewModel.deletePlaylist(it) }
                     )
 
                     OrientNavTab.SETTINGS -> SettingsScreen(
@@ -359,14 +365,13 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                         currentTheme = themeStyle,
                         autoUpdatePlaylist = autoUpdatePlaylist,
                         parentalEnabled = parentalEnabled,
-                        parentalPin = parentalPin,
                         cacheSizeLabel = cacheSizeLabel,
-                        supabaseStatus = supabaseStatus,
+                        serverStatus = serverStatus,
                         onSelectLanguage = { viewModel.setAppLanguage(it) },
                         onSelectTheme = { viewModel.setThemeStyle(it) },
                         onToggleAutoUpdate = { viewModel.setAutoUpdatePlaylist(it) },
-                        onUpdateParental = { en, pin -> viewModel.updateParentalControl(en, pin) },
-                        onRefreshPlaylists = { viewModel.syncWithBackendNow() },
+                        onUpdateParental = { enabled, currentPin, newPin -> viewModel.updateParentalControl(enabled, currentPin, newPin) },
+                        onRefreshPlaylists = { viewModel.syncNow() },
                         onClearCache = { viewModel.clearCache() },
                         onResetApp = { viewModel.resetEntireApplication() }
                     )
@@ -376,8 +381,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
 
         // BOTTOM STATUS & REMOTE CONTROL BAR
         OrientTvBottomStatusBar(
-            serverStatusText = supabaseStatus,
-            isServerActive = (currentDeviceRecord?.status ?: "ACTIVE") == "ACTIVE",
+            serverStatusText = serverStatus,
+            isServerActive = deviceStatus == DeviceStatus.ACTIVE.name,
             onOkSelect = {
                 if (currentTab == OrientNavTab.HOME_HUB) {
                     viewModel.activateSelectedHomeCard()
@@ -414,10 +419,10 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         ActivationMacDialog(
             identity = identity,
             deviceRecord = currentDeviceRecord,
-            supabaseStatus = supabaseStatus,
+            deviceStatus = deviceStatus,
+            serverStatus = serverStatus,
             onDismiss = { viewModel.setShowMacActivationModal(false) },
-            onSyncBackend = { viewModel.syncWithBackendNow() },
-            onOpenAdminPanel = { viewModel.selectTab(OrientNavTab.ADMIN) },
+            onSyncBackend = { viewModel.syncNow() },
             onCopyFeedback = { viewModel.postMessage(it) }
         )
     }
@@ -755,10 +760,10 @@ private fun OrientQuickMenuDialog(
                 )
 
                 QuickMenuOptionButton(
-                    icon = Icons.Default.AdminPanelSettings,
-                    title = "Panneau Administrateur Web & Playlists",
-                    subtitle = "Gérer les appareils MAC, Xtream Codes, M3U, Stalker & Supabase",
-                    onClick = { onNavigateTab(OrientNavTab.ADMIN) }
+                    icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                    title = "Mes playlists",
+                    subtitle = "Ajouter, actualiser ou supprimer une playlist Xtream, M3U ou Stalker",
+                    onClick = { onNavigateTab(OrientNavTab.PLAYLISTS) }
                 )
 
                 QuickMenuOptionButton(
@@ -833,7 +838,7 @@ private fun SuspendedDeviceNotice(
     activationCode: String,
     status: String,
     onOpenMacModal: () -> Unit,
-    onOpenAdminDashboard: () -> Unit
+    onCheckActivation: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -853,14 +858,18 @@ private fun SuspendedDeviceNotice(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = if (status == "BLOCKED") "APPAREIL BLOQUÉ PAR L'ADMINISTRATEUR" else "ABONNEMENT EXPIRÉ — ACTIVATION REQUISE",
+                    text = when (status) {
+                        DeviceStatus.BLOCKED.name -> "APPAREIL BLOQUÉ PAR L'ADMINISTRATEUR"
+                        DeviceStatus.EXPIRED.name -> "ABONNEMENT EXPIRÉ"
+                        else -> "APPAREIL EN ATTENTE D'ACTIVATION"
+                    },
                     style = MaterialTheme.typography.titleLarge,
                     color = OrientCoralRed,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Veuillez communiquer votre adresse MAC virtuelle et votre code d'activation à votre administrateur ou réactiver l'appareil depuis le Dashboard Admin.",
+                    text = "Communiquez votre adresse MAC et votre code d'activation à votre administrateur, puis vérifiez l'activation.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = OrientTextSecondary
                 )
@@ -876,8 +885,8 @@ private fun SuspendedDeviceNotice(
                     OrientGradientButton(onClick = onOpenMacModal) {
                         Text("Afficher QR Code & MAC", color = Color.White, fontWeight = FontWeight.Bold)
                     }
-                    OrientGradientButton(onClick = onOpenAdminDashboard) {
-                        Text("Réactiver dans Admin Web", color = Color.White, fontWeight = FontWeight.Bold)
+                    OrientGradientButton(onClick = onCheckActivation) {
+                        Text("Vérifier l'activation", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -895,7 +904,7 @@ private fun iconForTab(tab: OrientNavTab): ImageVector {
         OrientNavTab.FAVORITES -> Icons.Default.Star
         OrientNavTab.SEARCH -> Icons.Default.Search
         OrientNavTab.CATCH_UP -> Icons.Default.History
-        OrientNavTab.ADMIN -> Icons.Default.AdminPanelSettings
+        OrientNavTab.PLAYLISTS -> Icons.AutoMirrored.Filled.PlaylistPlay
         OrientNavTab.SETTINGS -> Icons.Default.Settings
     }
 }

@@ -66,13 +66,14 @@ import com.example.ui.theme.OrientGold
 import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientTextSecondary
 import com.example.ui.theme.OrientTurquoise
-import com.example.ui.viewmodel.RadioStationItem
+import com.example.data.remote.RadioStation
 
 @Composable
 fun RadiosScreen(
-    stations: List<RadioStationItem>,
+    stations: List<RadioStation>,
+    message: String,
     searchQuery: String,
-    onPlayStation: (RadioStationItem) -> Unit
+    onPlayStation: (RadioStation) -> Unit
 ) {
     val filtered = remember(stations, searchQuery) {
         if (searchQuery.isBlank()) {
@@ -81,7 +82,7 @@ fun RadiosScreen(
             stations.filter {
                 it.name.contains(searchQuery, ignoreCase = true) ||
                     it.genre.contains(searchQuery, ignoreCase = true) ||
-                    it.currentTrack.contains(searchQuery, ignoreCase = true)
+                    it.country.contains(searchQuery, ignoreCase = true)
             }
         }
     }
@@ -91,6 +92,14 @@ fun RadiosScreen(
             .fillMaxSize()
             .testTag("radios_screen")
     ) {
+        if (stations.isEmpty()) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = OrientTextSecondary,
+                modifier = Modifier.padding(24.dp)
+            )
+        }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 260.dp),
             contentPadding = PaddingValues(16.dp),
@@ -162,7 +171,7 @@ fun RadiosScreen(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = station.frequencyOrBitrate,
+                                    text = station.quality,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = OrientGold
                                 )
@@ -183,7 +192,7 @@ fun RadiosScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "♪ ${station.currentTrack}",
+                                text = station.country,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = OrientTextSecondary,
                                 maxLines = 1,
@@ -216,12 +225,12 @@ fun GlobalSearchScreen(
     channels: List<LiveChannelEntity>,
     movies: List<VodMovieEntity>,
     seriesList: List<SeriesEntity>,
-    radios: List<RadioStationItem>,
+    radios: List<RadioStation>,
     onSearchChange: (String) -> Unit,
     onPlayChannel: (LiveChannelEntity) -> Unit,
     onOpenMovie: (VodMovieEntity) -> Unit,
     onOpenSeries: (SeriesEntity) -> Unit,
-    onPlayRadio: (RadioStationItem) -> Unit
+    onPlayRadio: (RadioStation) -> Unit
 ) {
     val matchedChannels = remember(channels, searchQuery) {
         if (searchQuery.isBlank()) channels.take(6)
@@ -232,14 +241,14 @@ fun GlobalSearchScreen(
         }
     }
     val matchedMovies = remember(movies, searchQuery) {
-        if (searchQuery.isBlank()) movies
+        if (searchQuery.isBlank()) movies.take(20)
         else movies.filter {
             it.title.contains(searchQuery, ignoreCase = true) ||
                 it.genre.contains(searchQuery, ignoreCase = true)
         }
     }
     val matchedSeries = remember(seriesList, searchQuery) {
-        if (searchQuery.isBlank()) seriesList
+        if (searchQuery.isBlank()) seriesList.take(20)
         else seriesList.filter {
             it.title.contains(searchQuery, ignoreCase = true) ||
                 it.genre.contains(searchQuery, ignoreCase = true)

@@ -1,361 +1,482 @@
 package com.example.data.remote
 
+import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
+import com.example.data.local.CatchUpProgram
+import com.example.data.local.EpgProgramEntity
+import com.example.data.local.EpisodeEntity
 import com.example.data.local.LiveChannelEntity
+import com.example.data.local.PlaylistConfigEntity
+import com.example.data.local.SeriesEntity
 import com.example.data.local.VodMovieEntity
+import com.example.data.local.epgKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Reader
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class ParsedPlaylistData(
     val channels: List<LiveChannelEntity>,
     val movies: List<VodMovieEntity>,
-    val seriesCount: Int,
-    val serverMessage: String
+    val series: List<Pair<SeriesEntity, List<EpisodeEntity>>>,
+    val epgUrl: String = ""
 )
 
 object IptvProtocolService {
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
 
-    /**
-     * Parses M3U / M3U8 content line by line (downloaded from URL or imported from a local file),
-     * without any limit on the number of channels or movies.
-     */
-    fun parseM3uContent(
-        rawLines: Sequence<String>,
-        playlistId: Long,
-        startingChannelNumber: Int = 100
-    ): ParsedPlaylistData {
-        val lines = rawLines.map { it.trim() }.filter { it.isNotEmpty() }
-        val channels = mutableListOf<LiveChannelEntity>()
-        val movies = mutableListOf<VodMovieEntity>()
-        var seriesCount = 0
+    private val adultPattern = Regex("(?:\\badult|xxx|\\+\\s?18|\\b18\\s?\\+|\\bporn|للكبار)", RegexOption.IGNORE_CASE)
 
-        var currentName = "Chaîne IPTV"
-        var currentGroup = "Général"
-        var currentLogo = "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=300&q=80"
-        var currentEpgId = ""
-        var currentCatchUp = false
-        var currentCatchUpDays = 0
-        var channelNum = startingChannelNumber
+    fun isAdultLabel(label: String): Boolean = adultPattern.containsMatchIn(label)
 
-        val episodePattern = Regex("s\\d{1,2}\\s*e\\d{1,2}", RegexOption.IGNORE_CASE)
+    /** Télécharge le catalogue complet d'une playlist, quel que soit son protocole. */
+    suspend fun fetchCatalog(playlist: PlaylistConfigEntity): Result<ParsedPlaylistData> = withContext(Dispatchers.IO) {
+        try {
+            val catalog = when (playlist.protocol) {
+                "XTREAM" -> fetchXtream(playlist)
+                "STALKER" -> fetchStalker(playlist)
+                else -> fetchM3u(playlist)
+            }
+            if (catalog.channels.isEmpty() && catalog.movies.isEmpty() && catalog.series.isEmpty()) {
+                Result.failure(Exception("Le serveur a répondu, mais la playlist est vide"))
+            } else {
+                Result.success(catalog)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
-        for (line in lines) {
-            if (line.startsWith("#EXTINF:", ignoreCase = true)) {
-                currentName = line.substringAfterLast(",", "Chaîne Direct").trim()
-                currentGroup = extractAttribute(line, "group-title").ifBlank { "Bouquet M3U" }
-                currentLogo = extractAttribute(line, "tvg-logo").ifBlank {
-                    "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=300&q=80"
-                }
-                currentEpgId = extractAttribute(line, "tvg-id")
-                val catchupAttr = extractAttribute(line, "catchup")
-                val catchupDaysAttr = extractAttribute(line, "catchup-days").toIntOrNull() ?: 0
-                currentCatchUp = catchupAttr.isNotBlank() || catchupDaysAttr > 0
-                currentCatchUpDays = if (catchupDaysAttr > 0) catchupDaysAttr else if (currentCatchUp) 3 else 0
-            } else if (!line.startsWith("#") && (line.startsWith("http://") || line.startsWith("https://") || line.startsWith("rtmp://"))) {
-                val lowerUrl = line.lowercase()
-                val lowerGroup = currentGroup.lowercase()
-                val isSeries = episodePattern.containsMatchIn(currentName) ||
-                    lowerGroup.contains("serie") || lowerGroup.contains("série")
-                val isMovie = (!isSeries) && (
-                    lowerUrl.endsWith(".mp4") || lowerUrl.endsWith(".mkv") ||
-                        lowerGroup.contains("vod") || lowerGroup.contains("movie") || lowerGroup.contains("film")
-                    )
+    // --- M3U ---
 
-                if (isSeries) {
-                    seriesCount++
-                } else if (isMovie) {
-                    movies.add(
+    private fun fetchM3u(playlist: PlaylistConfigEntity): ParsedPlaylistData =
+        get(playlist.serverUrl) { response ->
+            var hasM3uHeader = false
+            val lines = response.body?.charStream()?.buffered()?.lineSequence() ?: emptySequence()
+            val parsed = parseM3uContent(
+                lines.onEach { line ->
+                    if (!hasM3uHeader &&
+                        (line.contains("#EXTM3U", ignoreCase = true) || line.contains("#EXTINF", ignoreCase = true))
+                    ) {
+                        hasM3uHeader = true
+                    }
+                },
+                playlist.id
+            )
+            if (!hasM3uHeader) throw Exception("Le fichier distant ne contient pas d'en-tête M3U valide")
+            parsed
+        }
+
+    /** Analyse un contenu M3U ligne par ligne, sans limite de taille. */
+    fun parseM3uContent(rawLines: Sequence<String>, playlistId: Long): ParsedPlaylistData {
+        val channels = ArrayList<LiveChannelEntity>()
+        val movies = ArrayList<VodMovieEntity>()
+        val series = LinkedHashMap<String, Pair<SeriesEntity, MutableList<EpisodeEntity>>>()
+        var epgUrl = ""
+
+        var name = "Sans nom"
+        var group = ""
+        var logo = ""
+        var epgId = ""
+        var catchUpDays = 0
+
+        for (rawLine in rawLines) {
+            val line = rawLine.trim().removePrefix("\uFEFF")
+            if (line.startsWith("#EXTM3U", ignoreCase = true)) {
+                epgUrl = extractAttribute(line, "url-tvg").ifEmpty { extractAttribute(line, "x-tvg-url") }
+                    .split(",").first().trim()
+            } else if (line.startsWith("#EXTINF:", ignoreCase = true)) {
+                name = line.substringAfterLast(",", "").trim().ifEmpty { extractAttribute(line, "tvg-name") }.ifEmpty { "Sans nom" }
+                group = extractAttribute(line, "group-title").ifEmpty { "Général" }
+                logo = extractAttribute(line, "tvg-logo")
+                epgId = extractAttribute(line, "tvg-id")
+                val days = extractAttribute(line, "catchup-days").toIntOrNull() ?: 0
+                catchUpDays = if (days == 0 && extractAttribute(line, "catchup").isNotEmpty()) 3 else days
+            } else if (streamSchemes.any { line.startsWith(it, ignoreCase = true) }) {
+                val path = line.substringBefore('?').lowercase()
+                val lowerGroup = group.lowercase()
+                val adult = isAdultLabel(group) || isAdultLabel(name)
+                val episode = episodePattern.find(name)
+                val isFile = videoExtensions.any { path.endsWith(it) }
+                when {
+                    episode != null || "/series/" in path ||
+                        (isFile && ("serie" in lowerGroup || "série" in lowerGroup)) -> {
+                        val title = (episode?.let { name.substring(0, it.range.first) } ?: name).trim(' ', '-', '|', ':', '.').ifEmpty { name }
+                        val entry = series.getOrPut(title.lowercase()) {
+                            SeriesEntity(
+                                playlistId = playlistId, title = title, category = group, posterUrl = logo, backdropUrl = logo,
+                                year = 0, genre = group, rating = 0.0, seasonsCount = 1, description = "", isAdult = adult
+                            ) to ArrayList()
+                        }
+                        entry.second.add(
+                            EpisodeEntity(
+                                seriesId = 0,
+                                seasonNumber = episode?.groupValues?.get(1)?.toIntOrNull() ?: 1,
+                                episodeNumber = episode?.groupValues?.get(2)?.toIntOrNull() ?: (entry.second.size + 1),
+                                title = name, overview = "", durationMinutes = 0, thumbnailUrl = logo, streamUrl = line
+                            )
+                        )
+                    }
+
+                    isFile || "/movie/" in path -> movies.add(
                         VodMovieEntity(
-                            playlistId = playlistId,
-                            title = currentName,
-                            category = currentGroup,
-                            posterUrl = currentLogo,
-                            backdropUrl = currentLogo,
-                            streamUrl = line,
-                            year = 2025,
-                            genre = currentGroup,
-                            rating = 8.0,
-                            durationMinutes = 110,
-                            director = "Catalogue M3U",
-                            cast = "VOD Stream",
-                            description = "Film importé depuis la playlist M3U ($currentGroup)."
+                            playlistId = playlistId, title = name, category = group, posterUrl = logo, backdropUrl = logo,
+                            streamUrl = line, year = yearIn(name), genre = group, rating = 0.0, durationMinutes = 0,
+                            director = "", cast = "", description = "", isAdult = adult
                         )
                     )
-                } else {
-                    val format = when {
-                        lowerUrl.contains(".m3u8") -> "HLS"
-                        lowerUrl.contains(".ts") -> "MPEG-TS"
-                        else -> "HLS"
-                    }
-                    channels.add(
+
+                    else -> channels.add(
                         LiveChannelEntity(
-                            playlistId = playlistId,
-                            channelNumber = channelNum++,
-                            name = currentName,
-                            category = currentGroup,
-                            logoUrl = currentLogo,
-                            streamUrl = line,
-                            streamFormat = format,
-                            epgChannelId = currentEpgId,
-                            currentProgramTitle = "Direct : $currentName",
-                            currentProgramDesc = "Flux en direct ($format) • Catégorie $currentGroup",
-                            currentProgramStart = "21:00",
-                            currentProgramEnd = "23:00",
-                            currentProgramProgress = 0.5f,
-                            nextProgramTitle = "Programme Suivant",
-                            nextProgramTime = "23:00 - 00:30",
-                            hasCatchUp = currentCatchUp,
-                            catchUpDays = currentCatchUpDays,
-                            isAdult = lowerGroup.contains("adult") || lowerGroup.contains("+18") || lowerGroup.contains("xxx")
+                            playlistId = playlistId, channelNumber = channels.size + 1, name = name, category = group,
+                            logoUrl = logo, streamUrl = line, streamFormat = if (path.endsWith(".m3u8")) "HLS" else "MPEG-TS",
+                            epgChannelId = epgId, hasCatchUp = false, catchUpDays = catchUpDays, isAdult = adult
                         )
                     )
                 }
             }
         }
-
         return ParsedPlaylistData(
-            channels = channels,
-            movies = movies,
-            seriesCount = seriesCount,
-            serverMessage = "M3U analysé : ${channels.size} chaînes, ${movies.size} films, $seriesCount épisodes"
+            channels, movies,
+            series.values.map { (item, episodes) ->
+                item.copy(seasonsCount = episodes.map { it.seasonNumber }.distinct().size) to episodes
+            },
+            epgUrl
         )
     }
 
-    suspend fun fetchAndParseM3uUrl(url: String, playlistId: Long): Result<ParsedPlaylistData> =
+    // --- XTREAM CODES ---
+
+    private fun fetchXtream(playlist: PlaylistConfigEntity): ParsedPlaylistData {
+        val account = getJson(xtreamUrl(playlist, null)).optJSONObject("user_info")
+        if (account == null || account.optString("auth", "1") == "0") throw Exception("Identifiants Xtream refusés")
+        val status = account.optString("status", "Active")
+        if (!status.equals("Active", ignoreCase = true)) throw Exception("Compte Xtream non actif : $status")
+
+        val base = baseUrl(playlist)
+        val credentials = "${playlist.username}/${playlist.password}"
+
+        val liveCategories = xtreamCategories(playlist, "get_live_categories")
+        val channels = ArrayList<LiveChannelEntity>()
+        xtreamList(playlist, "get_live_streams") { index, item ->
+            val streamId = item["stream_id"] ?: return@xtreamList
+            val name = item["name"].orEmpty().ifBlank { "Chaîne $streamId" }
+            val category = liveCategories[item["category_id"]] ?: "Autres"
+            channels.add(
+                LiveChannelEntity(
+                    playlistId = playlist.id,
+                    channelNumber = item["num"]?.toIntOrNull() ?: (index + 1),
+                    name = name,
+                    category = category,
+                    logoUrl = item["stream_icon"].orEmpty(),
+                    streamUrl = "$base/live/$credentials/$streamId.m3u8",
+                    epgChannelId = item["epg_channel_id"].orEmpty(),
+                    hasCatchUp = item["tv_archive"] == "1",
+                    catchUpDays = item["tv_archive_duration"]?.toIntOrNull() ?: 0,
+                    isAdult = item["is_adult"] == "1" || isAdultLabel(category) || isAdultLabel(name),
+                    remoteId = streamId
+                )
+            )
+        }
+
+        val movies = ArrayList<VodMovieEntity>()
+        val movieCategories = xtreamCategories(playlist, "get_vod_categories")
+        xtreamList(playlist, "get_vod_streams") { _, item ->
+            val streamId = item["stream_id"] ?: return@xtreamList
+            val name = item["name"].orEmpty().ifBlank { "Film $streamId" }
+            val category = movieCategories[item["category_id"]] ?: "Autres"
+            val poster = item["stream_icon"].orEmpty()
+            movies.add(
+                VodMovieEntity(
+                    playlistId = playlist.id, title = name, category = category, posterUrl = poster, backdropUrl = poster,
+                    streamUrl = "$base/movie/$credentials/$streamId.${item["container_extension"].orEmpty().ifBlank { "mp4" }}",
+                    year = item["year"]?.toIntOrNull() ?: yearIn(name),
+                    genre = item["genre"].orEmpty().ifBlank { category },
+                    rating = item["rating"]?.toDoubleOrNull() ?: 0.0,
+                    durationMinutes = 0, director = "", cast = "", description = item["plot"].orEmpty(),
+                    isAdult = item["is_adult"] == "1" || isAdultLabel(category) || isAdultLabel(name)
+                )
+            )
+        }
+
+        val series = ArrayList<Pair<SeriesEntity, List<EpisodeEntity>>>()
+        val seriesCategories = xtreamCategories(playlist, "get_series_categories")
+        xtreamList(playlist, "get_series") { _, item ->
+            val seriesId = item["series_id"] ?: return@xtreamList
+            val name = item["name"].orEmpty().ifBlank { "Série $seriesId" }
+            val category = seriesCategories[item["category_id"]] ?: "Autres"
+            val cover = item["cover"].orEmpty()
+            series.add(
+                SeriesEntity(
+                    playlistId = playlist.id, title = name, category = category, posterUrl = cover, backdropUrl = cover,
+                    year = (item["releaseDate"] ?: item["release_date"]).orEmpty().take(4).toIntOrNull() ?: yearIn(name),
+                    genre = item["genre"].orEmpty().ifBlank { category },
+                    rating = item["rating"]?.toDoubleOrNull() ?: 0.0,
+                    seasonsCount = 0, description = item["plot"].orEmpty(), remoteId = seriesId,
+                    isAdult = isAdultLabel(category) || isAdultLabel(name)
+                ) to emptyList()
+            )
+        }
+        return ParsedPlaylistData(channels, movies, series)
+    }
+
+    /** Épisodes d'une série Xtream, chargés à l'ouverture de sa fiche. */
+    suspend fun fetchXtreamEpisodes(playlist: PlaylistConfigEntity, series: SeriesEntity): Result<List<EpisodeEntity>> =
         withContext(Dispatchers.IO) {
             try {
-                val request = Request.Builder()
-                    .url(url.trim())
-                    .header("User-Agent", "OrientPlayer/2.0 (Android; IPTV)")
-                    .get()
-                    .build()
-
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(Exception("Erreur HTTP ${response.code} lors du téléchargement M3U"))
-                    }
-                    var hasM3uHeader = false
-                    val lines = response.body?.charStream()?.buffered()?.lineSequence() ?: emptySequence()
-                    val parsed = parseM3uContent(
-                        lines.onEach { line ->
-                            if (!hasM3uHeader &&
-                                (line.contains("#EXTM3U", ignoreCase = true) || line.contains("#EXTINF", ignoreCase = true))
-                            ) {
-                                hasM3uHeader = true
-                            }
-                        },
-                        playlistId
-                    )
-                    if (!hasM3uHeader) {
-                        return@withContext Result.failure(Exception("Le fichier distant ne contient pas d'en-tête M3U valide"))
-                    }
-                    Result.success(parsed)
-                }
+                val root = getJson(xtreamUrl(playlist, "get_series_info", "series_id" to series.remoteId))
+                Result.success(parseXtreamEpisodes(root, playlist, series))
             } catch (e: Exception) {
                 Result.failure(e)
             }
         }
 
-    /**
-     * Xtream Codes API authentication + Live & VOD catalog sync.
-     */
-    suspend fun syncXtreamCodes(
-        serverUrl: String,
-        username: String,
-        password: String,
-        playlistId: Long
-    ): Result<ParsedPlaylistData> = withContext(Dispatchers.IO) {
-        try {
-            val baseUrl = serverUrl.trim().trimEnd('/')
-            val authUrl = "$baseUrl/player_api.php?username=$username&password=$password"
-            val authReq = Request.Builder()
-                .url(authUrl)
-                .header("User-Agent", "OrientPlayer/2.0 (Android; XtreamAPI)")
-                .get()
-                .build()
+    private fun parseXtreamEpisodes(root: JSONObject, playlist: PlaylistConfigEntity, series: SeriesEntity): List<EpisodeEntity> {
+        // Selon les serveurs : { "1": [...], "2": [...] } ou [[...], [...]]
+        val seasons: List<JSONArray> = root.optJSONObject("episodes")?.let { byNumber ->
+            byNumber.keys().asSequence().toList().mapNotNull { byNumber.optJSONArray(it) }
+        } ?: root.optJSONArray("episodes")?.let { list ->
+            (0 until list.length()).mapNotNull { list.optJSONArray(it) }
+        } ?: emptyList()
 
-            httpClient.newCall(authReq).execute().use { authResp ->
-                if (!authResp.isSuccessful) {
-                    return@withContext Result.failure(Exception("Serveur Xtream injoignable (HTTP ${authResp.code})"))
+        return seasons.flatMap { season ->
+            (0 until season.length()).mapNotNull { index ->
+                val item = season.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id").ifEmpty { return@mapNotNull null }
+                val info = item.optJSONObject("info")
+                EpisodeEntity(
+                    seriesId = series.id,
+                    seasonNumber = item.optInt("season", 1),
+                    episodeNumber = item.optInt("episode_num", index + 1),
+                    title = item.optString("title").ifEmpty { "Épisode ${index + 1}" },
+                    overview = info?.optString("plot").orEmpty(),
+                    durationMinutes = (info?.optInt("duration_secs") ?: 0) / 60,
+                    thumbnailUrl = info?.optString("movie_image").orEmpty().ifEmpty { series.posterUrl },
+                    streamUrl = "${baseUrl(playlist)}/series/${playlist.username}/${playlist.password}/$id." +
+                        item.optString("container_extension").ifEmpty { "mp4" }
+                )
+            }
+        }
+    }
+
+    private fun xtreamCategories(playlist: PlaylistConfigEntity, action: String): Map<String?, String> {
+        val categories = HashMap<String?, String>()
+        xtreamList(playlist, action) { _, item ->
+            categories[item["category_id"]] = item["category_name"].orEmpty().ifBlank { "Autres" }
+        }
+        return categories
+    }
+
+    private fun xtreamList(playlist: PlaylistConfigEntity, action: String, onItem: (Int, Map<String, String>) -> Unit) {
+        get(xtreamUrl(playlist, action)) { response ->
+            response.body?.charStream()?.let { forEachJsonObject(it, onObject = onItem) }
+        }
+    }
+
+    private fun xtreamUrl(playlist: PlaylistConfigEntity, action: String?, vararg extra: Pair<String, String>): String {
+        val params = listOf("username" to playlist.username, "password" to playlist.password) +
+            listOfNotNull(action?.let { "action" to it }) + extra
+        return "${baseUrl(playlist)}/player_api.php?" +
+            params.joinToString("&") { (key, value) -> "$key=${URLEncoder.encode(value, "UTF-8")}" }
+    }
+
+    private fun baseUrl(playlist: PlaylistConfigEntity) =
+        playlist.serverUrl.trim().substringBefore("/player_api.php").substringBefore("/get.php").trimEnd('/')
+
+    // --- GUIDE TV ET REPLAY ---
+
+    /** Programmes en cours et à venir d'une chaîne Xtream. */
+    suspend fun fetchXtreamEpg(playlist: PlaylistConfigEntity, channel: LiveChannelEntity): List<EpgProgramEntity> =
+        withContext(Dispatchers.IO) {
+            try {
+                val url = xtreamUrl(playlist, "get_short_epg", "stream_id" to channel.remoteId, "limit" to "12")
+                epgListings(getJson(url)).mapNotNull { item ->
+                    val start = item.optLong("start_timestamp") * 1000
+                    val end = item.optLong("stop_timestamp") * 1000
+                    if (start <= 0L || end <= start) return@mapNotNull null
+                    EpgProgramEntity(
+                        0, playlist.id, channel.epgKey, decodeBase64(item.optString("title")),
+                        decodeBase64(item.optString("description")), start, end
+                    )
                 }
-                val bodyStr = authResp.body?.string() ?: "{}"
-                val rootJson = JSONObject(bodyStr)
-                val userInfo = rootJson.optJSONObject("user_info")
-                val status = userInfo?.optString("status", "Active") ?: "Active"
-                if (!status.equals("Active", ignoreCase = true)) {
-                    return@withContext Result.failure(Exception("Compte Xtream Codes non actif : $status"))
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+    /** Émissions passées encore disponibles en replay sur une chaîne Xtream, de la plus récente à la plus ancienne. */
+    suspend fun fetchXtreamCatchUp(playlist: PlaylistConfigEntity, channel: LiveChannelEntity): Result<List<CatchUpProgram>> =
+        withContext(Dispatchers.IO) {
+            try {
+                val now = System.currentTimeMillis()
+                val url = xtreamUrl(playlist, "get_simple_data_table", "stream_id" to channel.remoteId)
+                val hour = SimpleDateFormat("HH:mm", Locale.FRANCE)
+                val programs = epgListings(getJson(url)).mapNotNull { item ->
+                    val start = item.optLong("start_timestamp") * 1000
+                    val end = item.optLong("stop_timestamp") * 1000
+                    // "start" est exprimé dans le fuseau du serveur, comme l'attend l'adresse timeshift.
+                    val serverStart = serverTimePattern.find(item.optString("start"))?.groupValues
+                    if (serverStart == null || start <= 0L || end <= start || end > now || item.optInt("has_archive") != 1) {
+                        return@mapNotNull null
+                    }
+                    val minutes = (end - start) / 60_000
+                    start to CatchUpProgram(
+                        id = start,
+                        channelName = channel.name,
+                        channelLogo = channel.logoUrl,
+                        category = channel.category,
+                        title = decodeBase64(item.optString("title")),
+                        description = decodeBase64(item.optString("description")),
+                        dayLabel = dayLabel(start, now),
+                        timeSlot = "${hour.format(Date(start))} - ${hour.format(Date(end))}",
+                        streamUrl = "${baseUrl(playlist)}/timeshift/${playlist.username}/${playlist.password}/$minutes/" +
+                            "${serverStart[1]}:${serverStart[2]}-${serverStart[3]}/${channel.remoteId}.ts"
+                    )
+                }
+                Result.success(programs.distinctBy { it.first }.sortedByDescending { it.first }.map { it.second })
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    /** Guide XMLTV annoncé par une playlist M3U. */
+    suspend fun fetchXmltv(
+        epgUrl: String,
+        playlistId: Long,
+        channelIds: Set<String>,
+        onBatch: (List<EpgProgramEntity>) -> Unit
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val now = System.currentTimeMillis()
+            get(epgUrl) { response ->
+                response.body?.byteStream()?.let {
+                    XmltvParser.parse(it, playlistId, channelIds, now - 3 * HOUR_MS, now + 36 * HOUR_MS, onBatch)
                 }
             }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
-            // Fetch Live Streams
-            val liveUrl = "$baseUrl/player_api.php?username=$username&password=$password&action=get_live_streams"
-            val liveReq = Request.Builder().url(liveUrl).get().build()
-            val channels = mutableListOf<LiveChannelEntity>()
+    private fun epgListings(root: JSONObject): List<JSONObject> {
+        val listings = root.optJSONArray("epg_listings") ?: return emptyList()
+        return (0 until listings.length()).mapNotNull { listings.optJSONObject(it) }
+    }
 
-            httpClient.newCall(liveReq).execute().use { liveResp ->
-                if (liveResp.isSuccessful) {
-                    val reader = liveResp.body?.charStream() ?: "[]".reader()
-                    forEachJsonObject(reader) { i, obj ->
-                        val streamId = obj["stream_id"]?.toIntOrNull() ?: (i + 1)
-                        val name = obj["name"] ?: "Chaîne #$streamId"
-                        val icon = obj["stream_icon"].orEmpty().ifBlank {
-                            "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=300&q=80"
-                        }
-                        val tvArchive = obj["tv_archive"] == "1"
-                        val archiveDuration = obj["tv_archive_duration"]?.toIntOrNull() ?: 0
-                        val streamUrl = "$baseUrl/live/$username/$password/$streamId.m3u8"
+    private fun decodeBase64(value: String): String = try {
+        String(Base64.decode(value, Base64.DEFAULT), Charsets.UTF_8).trim()
+    } catch (_: IllegalArgumentException) {
+        value
+    }
 
-                        channels.add(
-                            LiveChannelEntity(
-                                playlistId = playlistId,
-                                channelNumber = obj["num"]?.toIntOrNull() ?: (i + 1),
-                                name = name,
-                                category = "Xtream Direct",
-                                logoUrl = icon,
-                                streamUrl = streamUrl,
-                                streamFormat = "HLS",
-                                epgChannelId = obj["epg_channel_id"].orEmpty(),
-                                currentProgramTitle = "Direct : $name",
-                                currentProgramDesc = "Flux Xtream Codes API Ultra HD",
-                                currentProgramStart = "21:00",
-                                currentProgramEnd = "23:00",
-                                currentProgramProgress = 0.5f,
-                                nextProgramTitle = "Programme Suivant",
-                                nextProgramTime = "23:00 - 00:30",
-                                hasCatchUp = tvArchive,
-                                catchUpDays = archiveDuration
-                            )
+    private fun dayLabel(time: Long, now: Long): String {
+        fun midnight(millis: Long) = Calendar.getInstance().apply {
+            timeInMillis = millis
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return when (val days = Math.round((midnight(now) - midnight(time)) / 86_400_000.0).toInt()) {
+            0 -> "Aujourd'hui"
+            1 -> "Hier"
+            else -> "Il y a $days jours"
+        }
+    }
+
+    // --- STALKER / MINISTRA ---
+
+    private fun fetchStalker(playlist: PlaylistConfigEntity): ParsedPlaylistData {
+        val cleanBase = playlist.serverUrl.trim().trimEnd('/')
+        val endpoint = when {
+            cleanBase.endsWith(".php") -> cleanBase
+            cleanBase.endsWith("/c") -> cleanBase.removeSuffix("/c") + "/server/load.php"
+            else -> "$cleanBase/server/load.php"
+        }
+        val headers = mutableMapOf(
+            "Cookie" to "mac=${playlist.stalkerMac}; stb_lang=fr; timezone=Europe/Paris",
+            "User-Agent" to "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3",
+            "X-User-Agent" to "Model: MAG250; Link: WiFi"
+        )
+        val token = getJson("$endpoint?type=stb&action=handshake&token=&JsHttpRequest=1-xml", headers)
+            .optJSONObject("js")?.optString("token").orEmpty()
+        if (token.isEmpty()) throw Exception("Portail Stalker : MAC ${playlist.stalkerMac} refusée")
+        headers["Authorization"] = "Bearer $token"
+
+        val genres = HashMap<String?, String>()
+        val censoredGenres = HashSet<String?>()
+        try {
+            get("$endpoint?type=itv&action=get_genres&JsHttpRequest=1-xml", headers) { response ->
+                response.body?.charStream()?.let { reader ->
+                    forEachJsonObject(reader, "js") { _, item ->
+                        genres[item["id"]] = item["title"].orEmpty()
+                        if (item["censored"] == "1") censoredGenres.add(item["id"])
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Les catégories sont facultatives : les chaînes restent utilisables sans elles.
+        }
+
+        val channels = ArrayList<LiveChannelEntity>()
+        get("$endpoint?type=itv&action=get_all_channels&JsHttpRequest=1-xml", headers) { response ->
+            response.body?.charStream()?.let { reader ->
+                forEachJsonObject(reader, "js", "data") { index, item ->
+                    val url = item["cmd"].orEmpty().substringAfter(" ").trim()
+                    if (!url.startsWith("http")) return@forEachJsonObject
+                    val name = item["name"].orEmpty().ifBlank { "Chaîne ${index + 1}" }
+                    val genreId = item["tv_genre_id"]
+                    val category = genres[genreId].orEmpty().ifBlank { "Portail Stalker" }
+                    channels.add(
+                        LiveChannelEntity(
+                            playlistId = playlist.id,
+                            channelNumber = item["number"]?.toIntOrNull() ?: (index + 1),
+                            name = name,
+                            category = category,
+                            logoUrl = item["logo"].orEmpty().takeIf { it.startsWith("http") }.orEmpty(),
+                            streamUrl = url,
+                            epgChannelId = item["xmltv_id"].orEmpty(),
+                            isAdult = item["censored"] == "1" || genreId in censoredGenres ||
+                                isAdultLabel(category) || isAdultLabel(name)
                         )
-                    }
+                    )
                 }
             }
+        }
+        return ParsedPlaylistData(channels, emptyList(), emptyList())
+    }
 
-            Result.success(
-                ParsedPlaylistData(
-                    channels = channels,
-                    movies = emptyList(),
-                    seriesCount = 0,
-                    serverMessage = "Xtream Codes synchronisé (${channels.size} chaînes)"
-                )
-            )
-        } catch (e: Exception) {
-            Result.failure(e)
+    // --- OUTILS ---
+
+    private fun <T> get(url: String, headers: Map<String, String> = emptyMap(), read: (Response) -> T): T {
+        val request = Request.Builder().url(url.trim()).header("User-Agent", "OrientPlayer/2.0 (Android; IPTV)")
+        headers.forEach { (name, value) -> request.header(name, value) }
+        return httpClient.newCall(request.build()).execute().use { response ->
+            if (!response.isSuccessful) throw Exception("Le serveur a répondu avec l'erreur HTTP ${response.code}")
+            read(response)
         }
     }
 
-    /**
-     * Stalker Portal / Ministra handshake & channel list sync using Virtual MAC.
-     */
-    suspend fun syncStalkerPortal(
-        portalUrl: String,
-        virtualMac: String,
-        playlistId: Long
-    ): Result<ParsedPlaylistData> = withContext(Dispatchers.IO) {
-        try {
-            val cleanBase = portalUrl.trim().trimEnd('/')
-            val loadEndpoint = if (cleanBase.endsWith("load.php") || cleanBase.endsWith("portal.php")) {
-                cleanBase
-            } else {
-                "$cleanBase/server/load.php"
-            }
-
-            val cookieHeader = "mac=$virtualMac; stb_lang=fr; timezone=Europe/Paris"
-            val handshakeUrl = "$loadEndpoint?type=stb&action=handshake&token=&JsHttpRequest=1-xml"
-            val handshakeReq = Request.Builder()
-                .url(handshakeUrl)
-                .header("Cookie", cookieHeader)
-                .header(
-                    "User-Agent",
-                    "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3"
-                )
-                .header("X-User-Agent", "Model: MAG250; Link: WiFi")
-                .get()
-                .build()
-
-            var bearerToken = ""
-            httpClient.newCall(handshakeReq).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return@withContext Result.failure(Exception("Portail Stalker HTTP ${resp.code}"))
-                }
-                val json = JSONObject(resp.body?.string() ?: "{}")
-                bearerToken = json.optJSONObject("js")?.optString("token") ?: ""
-            }
-
-            if (bearerToken.isBlank()) {
-                return@withContext Result.failure(Exception("Token Ministra/Stalker refusé pour la MAC $virtualMac"))
-            }
-
-            val channelsUrl = "$loadEndpoint?type=itv&action=get_all_channels&JsHttpRequest=1-xml"
-            val channelsReq = Request.Builder()
-                .url(channelsUrl)
-                .header("Cookie", cookieHeader)
-                .header("Authorization", "Bearer $bearerToken")
-                .header("X-User-Agent", "Model: MAG250; Link: WiFi")
-                .get()
-                .build()
-
-            val channels = mutableListOf<LiveChannelEntity>()
-            httpClient.newCall(channelsReq).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val reader = resp.body?.charStream() ?: "{}".reader()
-                    forEachJsonObject(reader, "js", "data") { i, ch ->
-                        val name = ch["name"] ?: "Chaîne MAG #${i + 1}"
-                        val cmd = ch["cmd"].orEmpty().replace("ffmpeg ", "").trim()
-                        val logo = ch["logo"].orEmpty().ifBlank {
-                            "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=300&q=80"
-                        }
-                        if (cmd.startsWith("http")) {
-                            channels.add(
-                                LiveChannelEntity(
-                                    playlistId = playlistId,
-                                    channelNumber = ch["number"]?.toIntOrNull() ?: (i + 1),
-                                    name = name,
-                                    category = "Portail Stalker",
-                                    logoUrl = logo,
-                                    streamUrl = cmd,
-                                    streamFormat = "HLS",
-                                    currentProgramTitle = "Direct : $name",
-                                    currentProgramDesc = "Flux Stalker Portal MAG ($virtualMac)",
-                                    currentProgramStart = "21:00",
-                                    currentProgramEnd = "23:00",
-                                    currentProgramProgress = 0.5f,
-                                    nextProgramTitle = "Programme Suivant",
-                                    nextProgramTime = "23:00 - 00:30"
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            Result.success(
-                ParsedPlaylistData(
-                    channels = channels,
-                    movies = emptyList(),
-                    seriesCount = 0,
-                    serverMessage = "Portail Stalker connecté avec MAC $virtualMac (${channels.size} chaînes)"
-                )
-            )
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    private fun getJson(url: String, headers: Map<String, String> = emptyMap()): JSONObject =
+        get(url, headers) { JSONObject(it.body?.string() ?: "{}") }
 
     /**
-     * Streams a JSON array of objects (optionally nested under [path]) one element at a time, so that
-     * catalogs of any size can be read without loading the whole response in memory.
+     * Lit un tableau JSON d'objets (éventuellement imbriqué sous [path]) élément par élément, sans
+     * charger toute la réponse en mémoire.
      */
     private fun forEachJsonObject(
         source: Reader,
@@ -373,7 +494,8 @@ object IptvProtocolService {
             }
             if (!found) return
         }
-        if (path.isNotEmpty() && reader.peek() != JsonToken.BEGIN_ARRAY) return
+        // Un serveur sans films ou sans séries répond parfois {} ou null au lieu d'un tableau vide.
+        if (reader.peek() != JsonToken.BEGIN_ARRAY) return
 
         reader.beginArray()
         var index = 0
@@ -393,11 +515,19 @@ object IptvProtocolService {
         reader.endArray()
     }
 
-    private val attributeRegexes = listOf("group-title", "tvg-logo", "tvg-id", "catchup", "catchup-days")
-        .associateWith { Regex("$it=\"([^\"]*)\"", RegexOption.IGNORE_CASE) }
+    private const val HOUR_MS = 3_600_000L
+    private val streamSchemes = listOf("http://", "https://", "rtmp://", "rtsp://")
+    private val videoExtensions = listOf(".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".m4v")
+    private val episodePattern = Regex("\\bs(\\d{1,2})\\s*\\.?\\s*e(\\d{1,4})", RegexOption.IGNORE_CASE)
+    private val yearPattern = Regex("\\b(19[3-9]\\d|20[0-4]\\d)\\b")
+    private val serverTimePattern = Regex("^(\\d{4}-\\d{2}-\\d{2}) (\\d{2}):(\\d{2})")
 
-    private fun extractAttribute(line: String, attribute: String): String {
-        val regex = attributeRegexes.getValue(attribute)
-        return regex.find(line)?.groupValues?.getOrNull(1)?.trim() ?: ""
-    }
+    private fun yearIn(name: String): Int = yearPattern.findAll(name).lastOrNull()?.value?.toInt() ?: 0
+
+    private val attributeRegexes = listOf(
+        "group-title", "tvg-logo", "tvg-id", "tvg-name", "catchup", "catchup-days", "url-tvg", "x-tvg-url"
+    ).associateWith { Regex("$it=\"([^\"]*)\"", RegexOption.IGNORE_CASE) }
+
+    private fun extractAttribute(line: String, attribute: String): String =
+        attributeRegexes.getValue(attribute).find(line)?.groupValues?.get(1)?.trim().orEmpty()
 }
