@@ -94,7 +94,6 @@ import com.example.ui.theme.OrientGradients
 import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientTextSecondary
 import com.example.ui.theme.OrientTurquoise
-import com.example.ui.viewmodel.AppLanguage
 import com.example.ui.viewmodel.OrientNavTab
 import com.example.ui.viewmodel.OrientViewModel
 
@@ -221,7 +220,6 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         if (currentTab != OrientNavTab.HOME_HUB && !hasOwnFrame) {
             OrientSubScreenTopBar(
                 currentTab = currentTab,
-                language = language,
                 virtualMac = identity.virtualMac,
                 onBackToHome = { viewModel.selectTab(OrientNavTab.HOME_HUB) },
                 onSelectTab = { viewModel.selectTab(it) },
@@ -290,7 +288,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     parentalEnabled = parentalEnabled,
                     isAdultUnlocked = isAdultUnlocked,
                     isImporting = importingPlaylistIds.isNotEmpty(),
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onSelectCategory = { viewModel.selectLiveCategory(it) },
@@ -306,7 +304,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     searchQuery = searchQuery,
                     selectedMovie = selectedMovieDetail,
                     isImporting = importingPlaylistIds.isNotEmpty(),
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onSelectCategory = { viewModel.selectMovieCategory(it) },
@@ -323,7 +321,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     searchQuery = searchQuery,
                     selectedSeries = selectedSeriesDetail,
                     isImporting = importingPlaylistIds.isNotEmpty(),
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onSelectCategory = { viewModel.selectSeriesCategory(it) },
@@ -336,7 +334,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     stations = radioStations,
                     message = tr(radiosMessage),
                     searchQuery = searchQuery,
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onOpenFullscreen = { viewModel.playRadioStation(it) }
@@ -347,7 +345,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     movies = movies,
                     seriesList = seriesList,
                     selectedSection = favoriteSection,
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onSelectSection = { favoriteSection = it },
@@ -647,7 +645,6 @@ private fun OrientTvBottomStatusBar(
 @Composable
 private fun OrientSubScreenTopBar(
     currentTab: OrientNavTab,
-    language: AppLanguage,
     virtualMac: String,
     onBackToHome: () -> Unit,
     onSelectTab: (OrientNavTab) -> Unit,
@@ -696,7 +693,7 @@ private fun OrientSubScreenTopBar(
         ) {
             items(OrientNavTab.entries) { tab ->
                 val isSelected = tab == currentTab
-                val label = tabTitleForLang(tab, language)
+                val label = tr(tab.titleFr)
                 OrientGradientPill(
                     selected = isSelected,
                     onClick = { onSelectTab(tab) },
@@ -910,13 +907,5 @@ private fun iconForTab(tab: OrientNavTab): ImageVector {
         OrientNavTab.CATCH_UP -> Icons.Default.History
         OrientNavTab.PLAYLISTS -> Icons.AutoMirrored.Filled.PlaylistPlay
         OrientNavTab.SETTINGS -> Icons.Default.Settings
-    }
-}
-
-private fun tabTitleForLang(tab: OrientNavTab, lang: AppLanguage): String {
-    return when (lang) {
-        AppLanguage.FR -> tab.titleFr
-        AppLanguage.EN -> tab.titleEn
-        AppLanguage.AR -> tab.titleAr
     }
 }

@@ -291,7 +291,7 @@ private fun EpisodeRow(episode: EpisodeEntity, isCurrent: Boolean, onClick: () -
             Label(episode.title, 13.sp, FontWeight.Medium, modifier = Modifier.weight(1f))
             if (episode.durationMinutes > 0) {
                 Spacer(modifier = Modifier.width(8.dp))
-                Label("${episode.durationMinutes} min", 11.sp, color = SoftText)
+                Label(tr("%1 min", episode.durationMinutes), 11.sp, color = SoftText)
             }
             Icon(Icons.Default.PlayArrow, contentDescription = null, tint = SoftText, modifier = Modifier.size(18.dp))
         }

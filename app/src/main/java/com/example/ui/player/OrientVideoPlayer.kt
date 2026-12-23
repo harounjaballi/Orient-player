@@ -1,5 +1,6 @@
 package com.example.ui.player
 
+import com.example.ui.theme.PromoEnd
 import androidx.media3.common.TrackSelectionOverride
 import com.example.core.i18n.tr
 import android.view.KeyEvent
@@ -908,7 +909,7 @@ fun OrientMiniPlayerPreview(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomStart)
-                .background(Brush.horizontalGradient(listOf(Color(0xE62A0E6B), Color.Transparent)))
+                .background(Brush.horizontalGradient(listOf(PromoEnd.copy(alpha = 0.9f), Color.Transparent)))
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Text(

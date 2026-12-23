@@ -428,7 +428,7 @@ private fun CurrentProgramCard(channel: LiveChannelEntity) {
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     val total = minutesBetween(channel.currentProgramStart, channel.currentProgramEnd)
-                    Label("+" + formatMinutes((total * (1 - channel.currentProgramProgress)).toInt()), 13.sp)
+                    Label("\u200E+" + formatMinutes((total * (1 - channel.currentProgramProgress)).toInt()), 13.sp)
                 }
             }
             val detail = if (hasProgram) channel.currentProgramDesc else tr("Guide TV non disponible pour cette chaîne")
@@ -476,7 +476,7 @@ private fun minutesBetween(start: String, end: String): Int {
 }
 
 private fun formatMinutes(minutes: Int): String =
-    if (minutes < 60) "$minutes min" else "${minutes / 60}h" + String.format(Locale.ROOT, "%02d", minutes % 60)
+    if (minutes < 60) tr("%1 min", minutes) else "${minutes / 60}h" + String.format(Locale.ROOT, "%02d", minutes % 60)
 
 // --- BARRE DE COMMANDES ---
 
@@ -492,8 +492,8 @@ private fun RowScope.CommandBar(
     MenuCommand(onOpenMenu)
     OkCommand(tr("Sélectionner")) { selectedChannel?.let(onFullscreen) }
     BackCommand(onBack)
-    Command(tr("Chaîne +"), { onZapChannel(1) }) { CommandBadge { Label("CH+", 10.sp, FontWeight.Bold) } }
-    Command(tr("Chaîne -"), { onZapChannel(-1) }) { CommandBadge { Label("CH-", 10.sp, FontWeight.Bold) } }
+    Command(tr("Chaîne +"), { onZapChannel(1) }) { CommandBadge { Label("CH+\u200E", 10.sp, FontWeight.Bold) } }
+    Command(tr("Chaîne -"), { onZapChannel(-1) }) { CommandBadge { Label("CH-\u200E", 10.sp, FontWeight.Bold) } }
     FavoriteCommand(selectedChannel?.isFavorite == true) { selectedChannel?.let(onToggleFavorite) }
     Command(tr("Plein écran"), { selectedChannel?.let(onFullscreen) }) {
         Icon(Icons.Default.Fullscreen, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))

@@ -33,6 +33,7 @@ import com.example.ui.viewmodel.OrientNavTab
 import com.example.ui.viewmodel.OrientViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +50,19 @@ import java.io.File
 class ScreensTest {
     @get:Rule
     val rule = createAndroidComposeRule<MainActivity>()
+
+    /** Les tests partagent la même base et les mêmes réglages : on repart de zéro, comme après une installation. */
+    @Before
+    fun repartirDeZero() {
+        runBlocking { OrientDatabase.getInstance(rule.activity).orientDao().clearContent() }
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        rule.runOnUiThread {
+            viewModel.selectPlaylist(OrientViewModel.ALL_PLAYLISTS)
+            viewModel.setAppLanguage(AppLanguage.FR)
+            viewModel.setThemeStyle(OrientThemeStyle.MIDNIGHT_BLUE)
+            viewModel.dismissBannerMessage()
+        }
+    }
 
     @Test
     fun tousLesEcransSOuvrent() {

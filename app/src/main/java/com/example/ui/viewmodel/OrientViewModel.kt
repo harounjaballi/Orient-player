@@ -48,17 +48,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class OrientNavTab(val titleFr: String, val titleEn: String, val titleAr: String) {
-    HOME_HUB("Accueil", "Home", "الرئيسية"),
-    LIVE_TV("TV en direct", "Live TV", "البث المباشر"),
-    MOVIES("Films", "Movies", "الأفلام"),
-    SERIES("Séries", "Series", "المسلسلات"),
-    RADIOS("Radios", "Radios", "الراديو"),
-    FAVORITES("Favoris", "Favorites", "المفضلة"),
-    SEARCH("Recherche", "Search", "البحث"),
-    CATCH_UP("Catch Up", "Catch Up", "الإعادة"),
-    PLAYLISTS("Mes playlists", "My playlists", "قوائم التشغيل"),
-    SETTINGS("Paramètres", "Settings", "الإعدادات")
+enum class OrientNavTab(val titleFr: String) {
+    HOME_HUB("Accueil"),
+    LIVE_TV("TV en direct"),
+    MOVIES("Films"),
+    SERIES("Séries"),
+    RADIOS("Radios"),
+    FAVORITES("Favoris"),
+    SEARCH("Recherche"),
+    CATCH_UP("Catch Up"),
+    PLAYLISTS("Mes playlists"),
+    SETTINGS("Paramètres")
 }
 
 enum class AppLanguage(val code: String, val label: String) {
