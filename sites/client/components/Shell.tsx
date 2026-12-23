@@ -28,7 +28,7 @@ export default function Shell({ lang, children }: { lang: Lang; children: React.
               <p><strong>{t('Orient Player est uniquement un lecteur. Nous ne fournissons aucun contenu.', 'Orient Player is only a player. We do not provide any content.')}</strong></p>
               <p>{t('Ni chaîne, ni film, ni série, ni playlist, ni abonnement IPTV.', 'No channels, movies, series, playlists or IPTV subscriptions.')}</p>
             </div>
-            <p><Link href={PATHS.contact[lang]}>Contact</Link></p>
+            <p className="row"><Link href={PATHS.legal[lang]}>{t('Mentions légales', 'Legal notice')}</Link><Link href={PATHS.contact[lang]}>Contact</Link></p>
           </div>
         </footer>
       </body>
