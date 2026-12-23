@@ -226,7 +226,7 @@ internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
     "Supprimer %1" to ("Delete %1" to "حذف %1"),
     "Mise à jour le %1" to ("Updated on %1" to "حدثت في %1"),
     "Pas encore importée" to ("Not imported yet" to "لم تستورد بعد"),
-    "%1 • %2 chaînes • %3 films • %4 séries" to ("%1 • %2 channels • %3 movies • %4 series" to "%1 • %2 قناة • %3 فيلم • %4 مسلسل"),
+    "%1 • %2 chaînes • %3 films • %4 séries" to ("%1 • %2 channels • %3 movies • %4 series" to "%2 قناة • %3 فيلم • %4 مسلسل • %1"),
     "Téléchargement en cours… Cela peut prendre quelques minutes pour une grande playlist." to ("Downloading… A large playlist can take a few minutes." to "جار التحميل… قد يستغرق دقائق للقوائم الكبيرة."),
     "Erreur : %1" to ("Error: %1" to "خطأ: %1"),
     "Collez d'abord le lien ou l'adresse du serveur." to ("Paste the link or server address first." to "الصق الرابط أو عنوان الخادم أولا."),
@@ -318,6 +318,8 @@ internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
     "Choisissez la playlist à afficher" to ("Choose the playlist to show" to "اختر القائمة المعروضة"),
     "%1 chaînes • %2 films • %3 séries" to ("%1 channels • %2 movies • %3 series" to "%1 قناة • %2 فيلم • %3 مسلسل"),
     "Aucun choix pour cette vidéo" to ("No choice for this video" to "لا خيارات لهذا الفيديو"),
+    "Saison %1" to ("Season %1" to "الموسم %1"),
+    "Cette playlist ne contient ni film ni série" to ("This playlist has no movies or series" to "لا تحتوي هذه القائمة على أفلام أو مسلسلات"),
     "Affichée" to ("Showing" to "معروضة"),
     "Playlist affichée : %1" to ("Now showing: %1" to "القائمة المعروضة: %1"),
 )

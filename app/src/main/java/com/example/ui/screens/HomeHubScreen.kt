@@ -515,13 +515,14 @@ fun HomeHubScreen(
                             .height(106.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .border(1.dp, OrientBorderBlue, RoundedCornerShape(10.dp))
-                            .clickable { onAddPlaylist() }
+                            .clickable { if (activePlaylistName == null) onAddPlaylist() else onChoosePlaylist() }
                             .padding(horizontal = 20.dp)
                             .testTag("home_add_playlist"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = tr("Ajoutez une playlist pour voir ici vos films et séries"),
+                            text = if (activePlaylistName == null) tr("Ajoutez une playlist pour voir ici vos films et séries")
+                            else tr("Cette playlist ne contient ni film ni série"),
                             color = OrientTextSecondary,
                             fontSize = 14.sp
                         )

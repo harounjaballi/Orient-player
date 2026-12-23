@@ -225,7 +225,7 @@ private fun SeriesPanel(
                     .padding(horizontal = 12.dp)
             ) {
                 seasons.forEach { number ->
-                    PillButton("Saison $number", null, primary = number == season, modifier = Modifier.testTag("season_tab_$number")) {
+                    PillButton(tr("Saison %1", number), null, primary = number == season, modifier = Modifier.testTag("season_tab_$number")) {
                         chosenSeason = number
                     }
                 }
