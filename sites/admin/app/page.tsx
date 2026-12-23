@@ -205,7 +205,7 @@ function DeviceRow({ device, busy, act }: { device: Device; busy: boolean; act: 
       <td>
         <span className={`status ${device.status}`}>{STATUS[device.status]}</span><br />
         <span className="muted">{device.plan === 'PERMANENT' ? 'Permanent' : device.expires_at_ms > 0
-          ? `${PLANS[device.plan] ?? ''}, jusqu’au ${new Date(device.expires_at_ms).toLocaleDateString('fr-FR')}` : ''}</span>
+          ? `${device.plan === 'TRIAL' ? 'Essai gratuit' : PLANS[device.plan] ?? ''}, jusqu’au ${new Date(device.expires_at_ms).toLocaleDateString('fr-FR')}` : ''}</span>
       </td>
       <td>{dateTime(device.last_seen_at)}</td>
       <td>

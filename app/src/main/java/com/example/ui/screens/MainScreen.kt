@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -110,6 +111,9 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
 
     val currentDeviceRecord by viewModel.device.collectAsStateWithLifecycle()
     val deviceStatus by viewModel.deviceStatus.collectAsStateWithLifecycle()
+    val showActivation by viewModel.showActivation.collectAsStateWithLifecycle()
+    val isCheckingActivation by viewModel.isCheckingActivation.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val importingPlaylistIds by viewModel.importingPlaylistIds.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -141,6 +145,21 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         if (currentTab == OrientNavTab.RADIOS || currentTab == OrientNavTab.SEARCH) viewModel.loadRadios()
     }
 
+    if (showActivation != false) {
+        // Null : la base n'est pas encore lue, on garde le fond pour ne pas faire clignoter l'écran d'activation.
+        if (showActivation == null) Box(modifier = Modifier.fillMaxSize().background(NightBlue))
+        else ActivationScreen(
+            identity = identity,
+            device = currentDeviceRecord,
+            status = deviceStatus,
+            serverStatus = serverStatus,
+            isChecking = isCheckingActivation,
+            onRefresh = { viewModel.refreshActivation() },
+            onExit = { activity?.finishAndRemoveTask() }
+        )
+        return
+    }
+
     if (fullscreenPlayback == null && currentTab != OrientNavTab.HOME_HUB) {
         BackHandler {
             viewModel.selectTab(OrientNavTab.HOME_HUB)
@@ -157,14 +176,11 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         return
     }
 
-    val isDeviceSuspended = deviceStatus != DeviceStatus.ACTIVE.name &&
-        currentTab != OrientNavTab.HOME_HUB &&
-        currentTab != OrientNavTab.SETTINGS
     // Ces écrans ont leur propre barre du haut et leur propre barre de commandes (OrientFrame).
-    val hasOwnFrame = !isDeviceSuspended && currentTab in setOf(
+    val hasOwnFrame = currentTab in setOf(
         OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.SERIES, OrientNavTab.RADIOS, OrientNavTab.FAVORITES
     )
-    val showsLiveTv = currentTab == OrientNavTab.LIVE_TV && !isDeviceSuspended
+    val showsLiveTv = currentTab == OrientNavTab.LIVE_TV
 
     Column(
         modifier = Modifier
@@ -255,165 +271,155 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            if (isDeviceSuspended) {
-                SuspendedDeviceNotice(
+            when (currentTab) {
+                OrientNavTab.HOME_HUB -> HomeHubScreen(
+                    selectedCardIndex = selectedHomeCardIndex,
+                    recommendedItems = recommendedItems,
                     virtualMac = identity.virtualMac,
-                    activationCode = identity.activationCode,
-                    status = deviceStatus,
-                    onOpenMacModal = { viewModel.setShowMacActivationModal(true) },
-                    onCheckActivation = { viewModel.syncNow() }
+                    onSelectCard = { index, targetTab ->
+                        viewModel.selectHomeCardIndex(index)
+                        viewModel.selectTab(targetTab)
+                    },
+                    onPlayRecommended = { item -> viewModel.openRecommendedItem(item) },
+                    onOpenPlaylists = { viewModel.selectTab(OrientNavTab.PLAYLISTS) },
+                    onSeeAllRecommended = { viewModel.selectTab(OrientNavTab.MOVIES) },
+                    onOpenSettings = { viewModel.selectTab(OrientNavTab.SETTINGS) },
+                    onOpenMacDialog = { viewModel.setShowMacActivationModal(true) }
                 )
-            } else {
-                when (currentTab) {
-                    OrientNavTab.HOME_HUB -> HomeHubScreen(
-                        selectedCardIndex = selectedHomeCardIndex,
-                        recommendedItems = recommendedItems,
-                        virtualMac = identity.virtualMac,
-                        onSelectCard = { index, targetTab ->
-                            viewModel.selectHomeCardIndex(index)
-                            viewModel.selectTab(targetTab)
-                        },
-                        onPlayRecommended = { item -> viewModel.openRecommendedItem(item) },
-                        onOpenPlaylists = { viewModel.selectTab(OrientNavTab.PLAYLISTS) },
-                        onSeeAllRecommended = { viewModel.selectTab(OrientNavTab.MOVIES) },
-                        onOpenSettings = { viewModel.selectTab(OrientNavTab.SETTINGS) },
-                        onOpenMacDialog = { viewModel.setShowMacActivationModal(true) }
-                    )
 
-                    OrientNavTab.LIVE_TV -> LiveTvScreen(
-                        channels = channels,
-                        selectedCategory = selectedLiveCat,
-                        selectedChannel = selectedChannel,
-                        searchQuery = searchQuery,
-                        parentalEnabled = parentalEnabled,
-                        isAdultUnlocked = isAdultUnlocked,
-                        isImporting = importingPlaylistIds.isNotEmpty(),
-                        tabTitle = { tabTitleForLang(it, language) },
-                        onSelectTab = { viewModel.selectTab(it) },
-                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
-                        onSelectCategory = { viewModel.selectLiveCategory(it) },
-                        onSelectChannel = { ch, fullscreen -> viewModel.selectChannel(ch, fullscreen) },
-                        onToggleFavorite = { viewModel.toggleChannelFavorite(it) },
-                        onZapChannel = { viewModel.zapChannel(it) },
-                        onVerifyParentalPin = { viewModel.verifyParentalPin(it) }
-                    )
+                OrientNavTab.LIVE_TV -> LiveTvScreen(
+                    channels = channels,
+                    selectedCategory = selectedLiveCat,
+                    selectedChannel = selectedChannel,
+                    searchQuery = searchQuery,
+                    parentalEnabled = parentalEnabled,
+                    isAdultUnlocked = isAdultUnlocked,
+                    isImporting = importingPlaylistIds.isNotEmpty(),
+                    tabTitle = { tabTitleForLang(it, language) },
+                    onSelectTab = { viewModel.selectTab(it) },
+                    onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
+                    onSelectCategory = { viewModel.selectLiveCategory(it) },
+                    onSelectChannel = { ch, fullscreen -> viewModel.selectChannel(ch, fullscreen) },
+                    onToggleFavorite = { viewModel.toggleChannelFavorite(it) },
+                    onZapChannel = { viewModel.zapChannel(it) },
+                    onVerifyParentalPin = { viewModel.verifyParentalPin(it) }
+                )
 
-                    OrientNavTab.MOVIES -> MoviesScreen(
-                        movies = movies,
-                        selectedCategory = selectedMovieCat,
-                        searchQuery = searchQuery,
-                        selectedMovie = selectedMovieDetail,
-                        isImporting = importingPlaylistIds.isNotEmpty(),
-                        tabTitle = { tabTitleForLang(it, language) },
-                        onSelectTab = { viewModel.selectTab(it) },
-                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
-                        onSelectCategory = { viewModel.selectMovieCategory(it) },
-                        onSelectMovie = { viewModel.openMovieDetail(it) },
-                        onPlayMovie = { movie, resume -> viewModel.playMovie(movie, resume) },
-                        onToggleFavorite = { viewModel.toggleMovieFavorite(it) }
-                    )
+                OrientNavTab.MOVIES -> MoviesScreen(
+                    movies = movies,
+                    selectedCategory = selectedMovieCat,
+                    searchQuery = searchQuery,
+                    selectedMovie = selectedMovieDetail,
+                    isImporting = importingPlaylistIds.isNotEmpty(),
+                    tabTitle = { tabTitleForLang(it, language) },
+                    onSelectTab = { viewModel.selectTab(it) },
+                    onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
+                    onSelectCategory = { viewModel.selectMovieCategory(it) },
+                    onSelectMovie = { viewModel.openMovieDetail(it) },
+                    onPlayMovie = { movie, resume -> viewModel.playMovie(movie, resume) },
+                    onToggleFavorite = { viewModel.toggleMovieFavorite(it) }
+                )
 
-                    OrientNavTab.SERIES -> SeriesScreen(
-                        seriesList = seriesList,
-                        episodes = selectedEpisodes,
-                        episodesMessage = episodesMessage,
-                        selectedCategory = selectedSeriesCat,
-                        searchQuery = searchQuery,
-                        selectedSeries = selectedSeriesDetail,
-                        isImporting = importingPlaylistIds.isNotEmpty(),
-                        tabTitle = { tabTitleForLang(it, language) },
-                        onSelectTab = { viewModel.selectTab(it) },
-                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
-                        onSelectCategory = { viewModel.selectSeriesCategory(it) },
-                        onSelectSeries = { viewModel.openSeriesDetail(it) },
-                        onPlayEpisode = { series, ep, resume -> viewModel.playEpisode(series, ep, resume) },
-                        onToggleFavorite = { viewModel.toggleSeriesFavorite(it) }
-                    )
+                OrientNavTab.SERIES -> SeriesScreen(
+                    seriesList = seriesList,
+                    episodes = selectedEpisodes,
+                    episodesMessage = episodesMessage,
+                    selectedCategory = selectedSeriesCat,
+                    searchQuery = searchQuery,
+                    selectedSeries = selectedSeriesDetail,
+                    isImporting = importingPlaylistIds.isNotEmpty(),
+                    tabTitle = { tabTitleForLang(it, language) },
+                    onSelectTab = { viewModel.selectTab(it) },
+                    onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
+                    onSelectCategory = { viewModel.selectSeriesCategory(it) },
+                    onSelectSeries = { viewModel.openSeriesDetail(it) },
+                    onPlayEpisode = { series, ep, resume -> viewModel.playEpisode(series, ep, resume) },
+                    onToggleFavorite = { viewModel.toggleSeriesFavorite(it) }
+                )
 
-                    OrientNavTab.RADIOS -> RadiosScreen(
-                        stations = radioStations,
-                        message = radiosMessage,
-                        searchQuery = searchQuery,
-                        tabTitle = { tabTitleForLang(it, language) },
-                        onSelectTab = { viewModel.selectTab(it) },
-                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
-                        onOpenFullscreen = { viewModel.playRadioStation(it) }
-                    )
+                OrientNavTab.RADIOS -> RadiosScreen(
+                    stations = radioStations,
+                    message = radiosMessage,
+                    searchQuery = searchQuery,
+                    tabTitle = { tabTitleForLang(it, language) },
+                    onSelectTab = { viewModel.selectTab(it) },
+                    onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
+                    onOpenFullscreen = { viewModel.playRadioStation(it) }
+                )
 
-                    OrientNavTab.FAVORITES -> FavoritesScreen(
-                        channels = visibleChannels,
-                        movies = movies,
-                        seriesList = seriesList,
-                        selectedSection = favoriteSection,
-                        tabTitle = { tabTitleForLang(it, language) },
-                        onSelectTab = { viewModel.selectTab(it) },
-                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
-                        onSelectSection = { favoriteSection = it },
-                        onPlayChannel = { viewModel.selectChannel(it, true) },
-                        onOpenMovie = { viewModel.selectTab(OrientNavTab.MOVIES); viewModel.openMovieDetail(it) },
-                        onOpenSeries = { viewModel.selectTab(OrientNavTab.SERIES); viewModel.openSeriesDetail(it) },
-                        onToggleChannelFav = { viewModel.toggleChannelFavorite(it) },
-                        onToggleMovieFav = { viewModel.toggleMovieFavorite(it) },
-                        onToggleSeriesFav = { viewModel.toggleSeriesFavorite(it) }
-                    )
+                OrientNavTab.FAVORITES -> FavoritesScreen(
+                    channels = visibleChannels,
+                    movies = movies,
+                    seriesList = seriesList,
+                    selectedSection = favoriteSection,
+                    tabTitle = { tabTitleForLang(it, language) },
+                    onSelectTab = { viewModel.selectTab(it) },
+                    onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
+                    onSelectSection = { favoriteSection = it },
+                    onPlayChannel = { viewModel.selectChannel(it, true) },
+                    onOpenMovie = { viewModel.selectTab(OrientNavTab.MOVIES); viewModel.openMovieDetail(it) },
+                    onOpenSeries = { viewModel.selectTab(OrientNavTab.SERIES); viewModel.openSeriesDetail(it) },
+                    onToggleChannelFav = { viewModel.toggleChannelFavorite(it) },
+                    onToggleMovieFav = { viewModel.toggleMovieFavorite(it) },
+                    onToggleSeriesFav = { viewModel.toggleSeriesFavorite(it) }
+                )
 
-                    OrientNavTab.SEARCH -> GlobalSearchScreen(
-                        searchQuery = searchQuery,
-                        channels = visibleChannels,
-                        movies = movies,
-                        seriesList = seriesList,
-                        radios = radioStations,
-                        onSearchChange = { viewModel.updateSearchQuery(it) },
-                        onPlayChannel = { viewModel.selectChannel(it, true) },
-                        onOpenMovie = {
-                            viewModel.selectTab(OrientNavTab.MOVIES)
-                            viewModel.openMovieDetail(it)
-                        },
-                        onOpenSeries = {
-                            viewModel.selectTab(OrientNavTab.SERIES)
-                            viewModel.openSeriesDetail(it)
-                        },
-                        onPlayRadio = { viewModel.playRadioStation(it) }
-                    )
+                OrientNavTab.SEARCH -> GlobalSearchScreen(
+                    searchQuery = searchQuery,
+                    channels = visibleChannels,
+                    movies = movies,
+                    seriesList = seriesList,
+                    radios = radioStations,
+                    onSearchChange = { viewModel.updateSearchQuery(it) },
+                    onPlayChannel = { viewModel.selectChannel(it, true) },
+                    onOpenMovie = {
+                        viewModel.selectTab(OrientNavTab.MOVIES)
+                        viewModel.openMovieDetail(it)
+                    },
+                    onOpenSeries = {
+                        viewModel.selectTab(OrientNavTab.SERIES)
+                        viewModel.openSeriesDetail(it)
+                    },
+                    onPlayRadio = { viewModel.playRadioStation(it) }
+                )
 
-                    OrientNavTab.CATCH_UP -> CatchUpScreen(
-                        channels = visibleChannels,
-                        selectedChannel = catchUpChannel,
-                        message = catchUpMessage,
-                        onSelectChannel = { viewModel.selectCatchUpChannel(it) },
-                        programs = catchUpPrograms,
-                        searchQuery = searchQuery,
-                        onPlayCatchUp = { viewModel.playCatchUpProgram(it) }
-                    )
+                OrientNavTab.CATCH_UP -> CatchUpScreen(
+                    channels = visibleChannels,
+                    selectedChannel = catchUpChannel,
+                    message = catchUpMessage,
+                    onSelectChannel = { viewModel.selectCatchUpChannel(it) },
+                    programs = catchUpPrograms,
+                    searchQuery = searchQuery,
+                    onPlayCatchUp = { viewModel.playCatchUpProgram(it) }
+                )
 
-                    OrientNavTab.PLAYLISTS -> PlaylistsScreen(
-                        playlists = playlists,
-                        clientSiteUrl = BuildConfig.CLIENT_SITE_URL,
-                        isRefreshing = isRefreshing,
-                        importingIds = importingPlaylistIds,
-                        onAdd = { name, protocol, url, user, pass, mac -> viewModel.addPlaylist(name, protocol, url, user, pass, mac) },
-                        onImportFile = { viewModel.importM3uFile(it) },
-                        onRefresh = { viewModel.syncNow() },
-                        onDelete = { viewModel.deletePlaylist(it) }
-                    )
+                OrientNavTab.PLAYLISTS -> PlaylistsScreen(
+                    playlists = playlists,
+                    clientSiteUrl = BuildConfig.CLIENT_SITE_URL,
+                    isRefreshing = isRefreshing,
+                    importingIds = importingPlaylistIds,
+                    onAdd = { name, protocol, url, user, pass, mac -> viewModel.addPlaylist(name, protocol, url, user, pass, mac) },
+                    onImportFile = { viewModel.importM3uFile(it) },
+                    onRefresh = { viewModel.syncNow() },
+                    onDelete = { viewModel.deletePlaylist(it) }
+                )
 
-                    OrientNavTab.SETTINGS -> SettingsScreen(
-                        identity = identity,
-                        currentLanguage = language,
-                        currentTheme = themeStyle,
-                        autoUpdatePlaylist = autoUpdatePlaylist,
-                        parentalEnabled = parentalEnabled,
-                        cacheSizeLabel = cacheSizeLabel,
-                        serverStatus = serverStatus,
-                        onSelectLanguage = { viewModel.setAppLanguage(it) },
-                        onSelectTheme = { viewModel.setThemeStyle(it) },
-                        onToggleAutoUpdate = { viewModel.setAutoUpdatePlaylist(it) },
-                        onUpdateParental = { enabled, currentPin, newPin -> viewModel.updateParentalControl(enabled, currentPin, newPin) },
-                        onRefreshPlaylists = { viewModel.syncNow() },
-                        onClearCache = { viewModel.clearCache() },
-                        onResetApp = { viewModel.resetEntireApplication() }
-                    )
-                }
+                OrientNavTab.SETTINGS -> SettingsScreen(
+                    identity = identity,
+                    currentLanguage = language,
+                    currentTheme = themeStyle,
+                    autoUpdatePlaylist = autoUpdatePlaylist,
+                    parentalEnabled = parentalEnabled,
+                    cacheSizeLabel = cacheSizeLabel,
+                    serverStatus = serverStatus,
+                    onSelectLanguage = { viewModel.setAppLanguage(it) },
+                    onSelectTheme = { viewModel.setThemeStyle(it) },
+                    onToggleAutoUpdate = { viewModel.setAutoUpdatePlaylist(it) },
+                    onUpdateParental = { enabled, currentPin, newPin -> viewModel.updateParentalControl(enabled, currentPin, newPin) },
+                    onRefreshPlaylists = { viewModel.syncNow() },
+                    onClearCache = { viewModel.clearCache() },
+                    onResetApp = { viewModel.resetEntireApplication() }
+                )
             }
         }
 
@@ -865,68 +871,6 @@ private fun QuickMenuOptionButton(
                     style = MaterialTheme.typography.bodySmall,
                     color = OrientTextSecondary
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SuspendedDeviceNotice(
-    virtualMac: String,
-    activationCode: String,
-    status: String,
-    onOpenMacModal: () -> Unit,
-    onCheckActivation: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            color = OrientDeepNavy,
-            shape = RoundedCornerShape(22.dp),
-            modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .border(1.5.dp, OrientCoralRed, RoundedCornerShape(22.dp))
-        ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = when (status) {
-                        DeviceStatus.BLOCKED.name -> "APPAREIL BLOQUÉ PAR L'ADMINISTRATEUR"
-                        DeviceStatus.EXPIRED.name -> "ABONNEMENT EXPIRÉ"
-                        else -> "APPAREIL EN ATTENTE D'ACTIVATION"
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = OrientCoralRed,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Communiquez votre adresse MAC et votre code d'activation à votre administrateur, puis vérifiez l'activation.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OrientTextSecondary
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "MAC : $virtualMac   |   CODE : $activationCode",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = OrientTurquoise
-                )
-                Spacer(modifier = Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OrientGradientButton(onClick = onOpenMacModal) {
-                        Text("Afficher QR Code & MAC", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                    OrientGradientButton(onClick = onCheckActivation) {
-                        Text("Vérifier l'activation", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                }
             }
         }
     }

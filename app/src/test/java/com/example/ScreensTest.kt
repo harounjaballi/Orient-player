@@ -8,6 +8,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
+import com.example.core.security.VirtualMacManager
+import com.example.data.local.DeviceEntity
 import com.example.data.local.EpgProgramEntity
 import com.example.data.local.EpisodeEntity
 import com.example.data.local.LiveChannelEntity
@@ -16,7 +18,9 @@ import com.example.data.local.PlaylistConfigEntity
 import com.example.data.local.SeriesEntity
 import com.example.data.local.VodMovieEntity
 import com.example.data.remote.RadioStation
+import com.example.ui.screens.ActivationScreen
 import com.example.ui.screens.RadiosScreen
+import com.example.ui.theme.OrientPlayerTheme
 import com.example.ui.viewmodel.OrientNavTab
 import com.example.ui.viewmodel.OrientViewModel
 import kotlinx.coroutines.runBlocking
@@ -41,7 +45,7 @@ class ScreensTest {
     @Test
     fun tousLesEcransSOuvrent() {
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
-        waitFor { viewModel.deviceStatus.value == "ACTIVE" }
+        entrer(viewModel)
         for (tab in OrientNavTab.entries) {
             rule.runOnUiThread { viewModel.selectTab(tab) }
             rule.waitForIdle()
@@ -53,7 +57,8 @@ class ScreensTest {
     fun lesEcransAffichentUnCatalogue() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
-        waitFor { viewModel.deviceStatus.value == "ACTIVE" && viewModel.recommendedItems.value.isNotEmpty() && viewModel.selectedChannel.value != null }
+        entrer(viewModel)
+        waitFor { viewModel.recommendedItems.value.isNotEmpty() && viewModel.selectedChannel.value != null }
         assertEquals("La première chaîne, adulte, ne doit pas être choisie", "Chaîne 2", viewModel.selectedChannel.value?.name)
         for (tab in listOf(OrientNavTab.HOME_HUB, OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.FAVORITES, OrientNavTab.PLAYLISTS)) {
             rule.runOnUiThread { viewModel.selectTab(tab) }
@@ -73,7 +78,8 @@ class ScreensTest {
     fun liveTvSurTelephone() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
-        waitFor { viewModel.deviceStatus.value == "ACTIVE" && viewModel.selectedChannel.value?.currentProgramTitle == "Le grand match" }
+        entrer(viewModel)
+        waitFor { viewModel.selectedChannel.value?.currentProgramTitle == "Le grand match" }
         rule.runOnUiThread { viewModel.selectTab(OrientNavTab.LIVE_TV) }
         rule.waitForIdle()
         capture("telephone_live_tv")
@@ -102,6 +108,62 @@ class ScreensTest {
         rule.onNodeWithText("(4)").assertExists()
         rule.onNodeWithText("Radio 6").assertExists()
         rule.onNodeWithText("Radio 2").assertDoesNotExist()
+    }
+
+    @Test
+    fun ecranActivationAuPremierLancement() {
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        waitFor { viewModel.showActivation.value == true && viewModel.deviceStatus.value == "ACTIVE" }
+        rule.waitForIdle()
+        rule.onNodeWithText(viewModel.deviceIdentity.value.virtualMac).assertExists()
+        rule.onNodeWithText(viewModel.deviceIdentity.value.deviceKey).assertExists()
+        rule.onNodeWithText("Exit").assertExists()
+        rule.onNodeWithText("Refresh").performClick()
+        waitFor { viewModel.showActivation.value == false }
+        rule.waitForIdle()
+        rule.onNodeWithText("Refresh").assertDoesNotExist()
+    }
+
+    @Test
+    fun essaiEnCoursPuisTermine() = essai("activation")
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w640dp-h360dp-land-xhdpi")
+    fun essaiSurPetitTelephone() = essai("telephone_activation")
+
+    private fun essai(prefix: String) {
+        val identity = VirtualMacManager.getOrCreateDeviceIdentity(rule.activity)
+        var sorties = 0
+        fun ouvrir(status: String, joursRestants: Double) {
+            val device = DeviceEntity(
+                virtualMac = identity.virtualMac, installationId = identity.installationId, activationCode = identity.activationCode,
+                deviceKey = identity.deviceKey, clientName = "", deviceModel = identity.deviceModel, deviceType = identity.deviceType,
+                status = "ACTIVE", subscriptionPlan = "TRIAL", startDateMillis = 0L,
+                expirationDateMillis = System.currentTimeMillis() + (joursRestants * 86_400_000).toLong(),
+                lastConnectionMillis = 0L, securityToken = ""
+            )
+            rule.runOnUiThread {
+                rule.activity.setContent {
+                    OrientPlayerTheme { ActivationScreen(identity, device, status, "Serveur connecté", false, onRefresh = {}, onExit = { sorties++ }) }
+                }
+            }
+            rule.waitForIdle()
+        }
+        ouvrir("ACTIVE", 14.9)
+        rule.onNodeWithText("Essai gratuit : 15 jours restants").assertExists()
+        capture("${prefix}_essai")
+        ouvrir("EXPIRED", -0.1)
+        rule.onNodeWithText("Essai gratuit terminé").assertExists()
+        capture("${prefix}_termine")
+        rule.onNodeWithText("Exit").performClick()
+        assertEquals(1, sorties)
+    }
+
+    /** Sans serveur, l'app est active : il suffit de passer l'écran d'activation. */
+    private fun entrer(viewModel: OrientViewModel) {
+        waitFor { viewModel.deviceStatus.value == "ACTIVE" }
+        rule.runOnUiThread { viewModel.refreshActivation() }
+        waitFor { viewModel.showActivation.value == false }
     }
 
     private fun ajouterCatalogue() {
