@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,8 +96,12 @@ import com.example.ui.theme.OrientEmerald
 import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientTurquoise
 import com.example.ui.viewmodel.ActivePlaybackItem
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
+
+private const val ZAP_DELAY_MS = 350L
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -145,6 +150,11 @@ fun OrientFullscreenVideoPlayer(
         errorMessage = null
         isBuffering = true
         autoReconnectCount = 0
+        if (exoPlayer.mediaItemCount > 0) {
+            // Zapping rapide : on ne se connecte qu'à la chaîne où l'on s'arrête.
+            exoPlayer.stop()
+            delay(ZAP_DELAY_MS)
+        }
         val mediaItem = MediaItem.fromUri(item.streamUrl)
         exoPlayer.setMediaItem(mediaItem)
         if (!item.isLiveChannel && item.startPositionMs > 0L) {
@@ -154,13 +164,18 @@ fun OrientFullscreenVideoPlayer(
         exoPlayer.playWhenReady = true
     }
 
+    PauseInBackground(exoPlayer, item.isLiveChannel)
+    val scope = rememberCoroutineScope()
+
     // Attach Player.Listener for buffering, errors, auto-reconnect, tracks, and auto-next episode
     DisposableEffect(exoPlayer, item) {
+        var reconnection: Job? = null
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     errorMessage = null
+                    autoReconnectCount = 0
                     totalDurMs = exoPlayer.duration.coerceAtLeast(0L)
                 } else if (playbackState == Player.STATE_ENDED && !item.isLiveChannel && item.nextEpisode != null) {
                     onNextEpisode()
@@ -198,8 +213,12 @@ fun OrientFullscreenVideoPlayer(
                 if (autoReconnectCount < 3) {
                     autoReconnectCount++
                     errorMessage = "Reconnexion automatique au flux (${autoReconnectCount}/3)…"
-                    exoPlayer.prepare()
-                    exoPlayer.play()
+                    isBuffering = true
+                    reconnection?.cancel()
+                    reconnection = scope.launch {
+                        delay(1_000L * autoReconnectCount)
+                        if (item.isLiveChannel) exoPlayer.reconnectToLive() else exoPlayer.prepare()
+                    }
                 } else {
                     errorMessage = "Flux temporairement indisponible (${error.errorCodeName})"
                     isBuffering = false
@@ -208,6 +227,7 @@ fun OrientFullscreenVideoPlayer(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            reconnection?.cancel()
             exoPlayer.removeListener(listener)
         }
     }
@@ -306,6 +326,7 @@ fun OrientFullscreenVideoPlayer(
             update = { view ->
                 view.player = exoPlayer
                 view.resizeMode = resizeMode
+                view.keepScreenOn = isPlaying || isBuffering
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -362,7 +383,7 @@ fun OrientFullscreenVideoPlayer(
                             errorMessage = null
                             autoReconnectCount = 0
                             isBuffering = true
-                            exoPlayer.prepare()
+                            if (item.isLiveChannel) exoPlayer.reconnectToLive() else exoPlayer.prepare()
                             exoPlayer.play()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = OrientElectricBlue),
@@ -815,10 +836,16 @@ fun OrientMiniPlayerPreview(
 
     LaunchedEffect(streamUrl) {
         isBuffering = true
+        if (miniPlayer.mediaItemCount > 0) {
+            miniPlayer.stop()
+            delay(ZAP_DELAY_MS)
+        }
         miniPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
         miniPlayer.prepare()
         miniPlayer.playWhenReady = true
     }
+
+    PauseInBackground(miniPlayer, isLive = true)
 
     DisposableEffect(miniPlayer) {
         val listener = object : Player.Listener {

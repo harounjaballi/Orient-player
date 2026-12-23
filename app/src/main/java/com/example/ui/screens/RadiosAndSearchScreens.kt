@@ -33,6 +33,11 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,33 +72,39 @@ fun GlobalSearchScreen(
     onOpenSeries: (SeriesEntity) -> Unit,
     onPlayRadio: (RadioStation) -> Unit
 ) {
-    val matchedChannels = remember(channels, searchQuery) {
-        if (searchQuery.isBlank()) channels.take(6)
+    // Le filtre attend la fin de la frappe : avec un gros catalogue, filtrer à chaque lettre bloque le clavier.
+    var query by remember { mutableStateOf(searchQuery) }
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) delay(300)
+        query = searchQuery
+    }
+    val matchedChannels = remember(channels, query) {
+        if (query.isBlank()) channels.take(6)
         else channels.filter {
-            it.name.contains(searchQuery, ignoreCase = true) ||
-                it.currentProgramTitle.contains(searchQuery, ignoreCase = true) ||
-                it.category.contains(searchQuery, ignoreCase = true)
+            it.name.contains(query, ignoreCase = true) ||
+                it.currentProgramTitle.contains(query, ignoreCase = true) ||
+                it.category.contains(query, ignoreCase = true)
         }
     }
-    val matchedMovies = remember(movies, searchQuery) {
-        if (searchQuery.isBlank()) movies.take(20)
+    val matchedMovies = remember(movies, query) {
+        if (query.isBlank()) movies.take(20)
         else movies.filter {
-            it.title.contains(searchQuery, ignoreCase = true) ||
-                it.genre.contains(searchQuery, ignoreCase = true)
+            it.title.contains(query, ignoreCase = true) ||
+                it.genre.contains(query, ignoreCase = true)
         }
     }
-    val matchedSeries = remember(seriesList, searchQuery) {
-        if (searchQuery.isBlank()) seriesList.take(20)
+    val matchedSeries = remember(seriesList, query) {
+        if (query.isBlank()) seriesList.take(20)
         else seriesList.filter {
-            it.title.contains(searchQuery, ignoreCase = true) ||
-                it.genre.contains(searchQuery, ignoreCase = true)
+            it.title.contains(query, ignoreCase = true) ||
+                it.genre.contains(query, ignoreCase = true)
         }
     }
-    val matchedRadios = remember(radios, searchQuery) {
-        if (searchQuery.isBlank()) radios.take(4)
+    val matchedRadios = remember(radios, query) {
+        if (query.isBlank()) radios.take(4)
         else radios.filter {
-            it.name.contains(searchQuery, ignoreCase = true) ||
-                it.genre.contains(searchQuery, ignoreCase = true)
+            it.name.contains(query, ignoreCase = true) ||
+                it.genre.contains(query, ignoreCase = true)
         }
     }
 

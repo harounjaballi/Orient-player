@@ -56,6 +56,14 @@ android {
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
     }
+    // Version distribuée : code et ressources optimisés, même clé que les APK déjà installés.
+    create("distribution") {
+      initWith(getByName("release"))
+      matchingFallbacks += "release"
+      isMinifyEnabled = true
+      isShrinkResources = true
+      signingConfig = signingConfigs.getByName("debugConfig")
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11

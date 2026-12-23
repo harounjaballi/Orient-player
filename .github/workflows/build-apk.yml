@@ -48,8 +48,8 @@ jobs:
         run: |
           printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\nCLIENT_SITE_URL=%s\n' \
             "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$CLIENT_SITE_URL" > .env
-          gradle --no-configuration-cache :app:assembleDebug
-          unzip -p app/build/outputs/apk/debug/app-debug.apk 'classes*.dex' | grep -aq "isjuqfywlzwarxfdskjn" && echo "APK relié au serveur"
+          gradle --no-configuration-cache :app:assembleDistribution
+          unzip -p app/build/outputs/apk/distribution/app-distribution.apk 'classes*.dex' | grep -aq "isjuqfywlzwarxfdskjn" && echo "APK relié au serveur"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,13 +59,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: orient-player-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/distribution/*.apk
       # Le menu Téléchargement du site client pointe toujours vers la dernière version publiée ici.
       - name: Publier la version téléchargeable
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && env.ANDROID_KEYSTORE != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk OrientPlayer.apk
+          cp app/build/outputs/apk/distribution/app-distribution.apk OrientPlayer.apk
           gh release view "v1.0.$GITHUB_RUN_NUMBER" >/dev/null 2>&1 && gh release upload "v1.0.$GITHUB_RUN_NUMBER" OrientPlayer.apk --clobber \
             || gh release create "v1.0.$GITHUB_RUN_NUMBER" OrientPlayer.apk --target "$GITHUB_SHA" --title "Orient Player 1.0.$GITHUB_RUN_NUMBER" --notes "Application Android pour téléphone, tablette, Android TV et Fire TV."

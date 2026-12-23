@@ -265,6 +265,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
 
     private var catchUpJob: Job? = null
     private var episodesJob: Job? = null
+    private var settledJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -389,10 +390,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     // --- LIVE TV PLAYBACK & RAPID ZAPPING ---
     fun selectChannel(channel: LiveChannelEntity, openFullscreen: Boolean = false) {
         _selectedChannel.value = channel
-        viewModelScope.launch {
-            repository.markChannelWatched(channel.id)
-            repository.loadEpg(channel)
-        }
+        channelSettled(channel)
         if (openFullscreen) {
             _fullscreenPlayback.value = ActivePlaybackItem(
                 title = "${channel.channelNumber}. ${channel.name}",
@@ -405,6 +403,16 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Historique et guide TV : seulement pour la chaîne où l'on s'arrête, car chaque écriture relit tout le catalogue. */
+    private fun channelSettled(channel: LiveChannelEntity) {
+        settledJob?.cancel()
+        settledJob = viewModelScope.launch {
+            delay(CHANNEL_SETTLE_MS)
+            repository.markChannelWatched(channel.id)
+            repository.loadEpg(channel)
+        }
+    }
+
     fun zapChannel(delta: Int) {
         val currentList = visibleChannels.value
         if (currentList.isEmpty()) return
@@ -413,10 +421,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         val nextIndex = (currentIndex + delta + currentList.size) % currentList.size
         val target = currentList[nextIndex]
         _selectedChannel.value = target
-        viewModelScope.launch {
-            repository.markChannelWatched(target.id)
-            repository.loadEpg(target)
-        }
+        channelSettled(target)
         if (_fullscreenPlayback.value?.isLiveChannel == true) {
             _fullscreenPlayback.value = ActivePlaybackItem(
                 title = "${target.channelNumber}. ${target.name}",
@@ -695,6 +700,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
 
     private companion object {
         const val KEY_ACTIVATION_SEEN = "activation_seen"
+        const val CHANNEL_SETTLE_MS = 1_200L
         const val CLOCK_INTERVAL_MS = 2 * 60_000L
         const val SYNC_INTERVAL_MS = 15 * 60_000L
         const val EPG_WINDOW_MS = 5 * 3_600_000L

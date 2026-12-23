@@ -14,6 +14,7 @@
         android:required="false" />
 
     <application
+        android:name=".OrientApplication"
         android:allowBackup="true"
         android:banner="@drawable/img_orient_hero_1794865018859"
         android:dataExtractionRules="@xml/data_extraction_rules"

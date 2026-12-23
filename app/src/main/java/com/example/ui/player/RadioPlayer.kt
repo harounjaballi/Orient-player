@@ -18,6 +18,7 @@ enum class RadioState { LOADING, PLAYING, ERROR }
 fun rememberRadioState(streamUrl: String?): RadioState {
     val context = LocalContext.current
     var state by remember(streamUrl) { mutableStateOf(RadioState.LOADING) }
+    var current by remember { mutableStateOf<Player?>(null) }
     DisposableEffect(streamUrl) {
         val player = streamUrl?.let { url ->
             iptvPlayerBuilder(context).build().apply {
@@ -35,7 +36,12 @@ fun rememberRadioState(streamUrl: String?): RadioState {
                 playWhenReady = true
             }
         }
-        onDispose { player?.release() }
+        current = player
+        onDispose {
+            current = null
+            player?.release()
+        }
     }
+    PauseInBackground(current, isLive = true)
     return state
 }
