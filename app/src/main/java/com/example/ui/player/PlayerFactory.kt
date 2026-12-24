@@ -28,16 +28,20 @@ internal fun iptvPlayerBuilder(context: Context): ExoPlayer.Builder {
 @Composable
 internal fun PauseInBackground(player: Player?, isLive: Boolean) {
     var resumeOnReturn by remember(player) { mutableStateOf(false) }
+    // VLC perd son image en arrière-plan : on l'arrête, puis on rouvre la vidéo au même endroit.
+    val vlc = player as? VlcPlayer
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         resumeOnReturn = player?.playWhenReady == true
         player?.pause()
         // Libère la connexion : beaucoup de fournisseurs n'en autorisent qu'une à la fois.
-        if (isLive) player?.stop()
+        if (isLive || vlc != null) player?.stop()
+        vlc?.detach()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        vlc?.attach()
         if (resumeOnReturn && player != null) {
             resumeOnReturn = false
-            if (isLive) player.reconnectToLive()
+            if (isLive) player.reconnectToLive() else if (vlc != null) player.prepare()
             player.play()
         }
     }

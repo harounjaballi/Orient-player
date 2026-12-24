@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# VLC : son moteur appelle ces classes par leur nom.
+-keep class org.videolan.libvlc.** { *; }
+-dontwarn org.videolan.**

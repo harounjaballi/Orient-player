@@ -4,8 +4,6 @@ import com.example.ui.theme.PromoEnd
 import androidx.media3.common.TrackSelectionOverride
 import com.example.core.i18n.tr
 import android.view.KeyEvent
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -70,6 +68,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,16 +81,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OrientCoralRed
 import com.example.ui.theme.OrientElectricBlue
@@ -136,42 +132,47 @@ fun OrientFullscreenVideoPlayer(
     var showSubtitleDialog by remember { mutableStateOf(false) }
 
     var availableAudioTracks by remember { mutableStateOf(emptyMap<String, TrackSelectionOverride>()) }
+    var unsupportedAudioTracks by remember { mutableStateOf(emptySet<String>()) }
     var availableSubtitles by remember { mutableStateOf(emptyMap<String, TrackSelectionOverride>()) }
 
-    val exoPlayer = remember(context) {
-        iptvPlayerBuilder(context)
-            .setSeekBackIncrementMs(10_000L)
-            .setSeekForwardIncrementMs(10_000L)
-            .build()
-            .apply {
-                playWhenReady = true
-            }
+    var useVlc by remember(item.streamUrl, PlayerEngines.choice) { mutableStateOf(PlayerEngines.startsWithVlc(item.streamUrl)) }
+    // Position à reprendre quand on change de lecteur au milieu d'une vidéo.
+    var switchPositionMs by remember(item.streamUrl) { mutableLongStateOf(-1L) }
+    val isLive by rememberUpdatedState(item.isLiveChannel)
+    val player = remember(context, useVlc) {
+        PlayerEngines.create(context, useVlc) { isLive }.apply { playWhenReady = true }
+    }
+
+    fun changeEngine(vlc: Boolean) {
+        if (!item.isLiveChannel) switchPositionMs = player.currentPosition.coerceAtLeast(0L).takeIf { it > 0L } ?: item.startPositionMs
+        useVlc = vlc
     }
 
     // Load or switch stream when item changes
-    LaunchedEffect(item.streamUrl, item.startPositionMs) {
+    LaunchedEffect(player, item.streamUrl, item.startPositionMs) {
         errorMessage = null
         isBuffering = true
         autoReconnectCount = 0
-        if (exoPlayer.mediaItemCount > 0) {
+        if (player.mediaItemCount > 0) {
             // Zapping rapide : on ne se connecte qu'à la chaîne où l'on s'arrête.
-            exoPlayer.stop()
+            player.stop()
             delay(ZAP_DELAY_MS)
         }
         val mediaItem = MediaItem.fromUri(item.streamUrl)
-        exoPlayer.setMediaItem(mediaItem)
-        if (!item.isLiveChannel && item.startPositionMs > 0L) {
-            exoPlayer.seekTo(item.startPositionMs)
+        player.setMediaItem(mediaItem)
+        val startMs = if (switchPositionMs >= 0L) switchPositionMs else item.startPositionMs
+        if (!item.isLiveChannel && startMs > 0L) {
+            player.seekTo(startMs)
         }
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+        player.prepare()
+        player.playWhenReady = true
     }
 
-    PauseInBackground(exoPlayer, item.isLiveChannel)
+    PauseInBackground(player, item.isLiveChannel)
     val scope = rememberCoroutineScope()
 
     // Attach Player.Listener for buffering, errors, auto-reconnect, tracks, and auto-next episode
-    DisposableEffect(exoPlayer, item) {
+    DisposableEffect(player, item) {
         var reconnection: Job? = null
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -179,7 +180,7 @@ fun OrientFullscreenVideoPlayer(
                 if (playbackState == Player.STATE_READY) {
                     errorMessage = null
                     autoReconnectCount = 0
-                    totalDurMs = exoPlayer.duration.coerceAtLeast(0L)
+                    totalDurMs = player.duration.coerceAtLeast(0L)
                 } else if (playbackState == Player.STATE_ENDED && !item.isLiveChannel && item.nextEpisode != null) {
                     onNextEpisode()
                 }
@@ -190,6 +191,11 @@ fun OrientFullscreenVideoPlayer(
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                if (!useVlc && tracks.needsVlc() && PlayerEngines.switchToVlc(item.streamUrl)) {
+                    changeEngine(vlc = true)
+                    return
+                }
+                val unsupported = HashSet<String>()
                 val audioTracks = LinkedHashMap<String, TrackSelectionOverride>()
                 val textTracks = LinkedHashMap<String, TrackSelectionOverride>()
                 var playingAudio = ""
@@ -198,10 +204,15 @@ fun OrientFullscreenVideoPlayer(
                         for (i in 0 until group.length) {
                             val format = group.getTrackFormat(i)
                             val label = format.label ?: format.language?.uppercase(Locale.ROOT) ?: tr("Piste Audio #%1", audioTracks.size + 1)
-                            val channels = if (format.channelCount > 2) "5.1" else tr("Stéréo")
-                            val name = "$label ($channels)".let { if (it in audioTracks) "$it #${audioTracks.size + 1}" else it }
+                            val channels = when {
+                                format.channelCount > 2 -> " (5.1)"
+                                format.channelCount > 0 -> " (${tr("Stéréo")})"
+                                else -> ""
+                            }
+                            val name = "$label$channels".let { if (it in audioTracks) "$it #${audioTracks.size + 1}" else it }
                             audioTracks[name] = TrackSelectionOverride(group.mediaTrackGroup, i)
                             if (group.isTrackSelected(i)) playingAudio = name
+                            if (!group.isTrackSupported(i)) unsupported += name
                         }
                     } else if (group.type == C.TRACK_TYPE_TEXT) {
                         for (i in 0 until group.length) {
@@ -212,19 +223,23 @@ fun OrientFullscreenVideoPlayer(
                     }
                 }
                 availableAudioTracks = audioTracks
+                unsupportedAudioTracks = unsupported
                 availableSubtitles = textTracks
                 selectedAudioLabel = playingAudio
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (autoReconnectCount < 3) {
+                // Format illisible : VLC tout de suite. Coupure : VLC seulement après trois essais.
+                if (!useVlc && (error.needsVlc() || autoReconnectCount >= 3) && PlayerEngines.switchToVlc(item.streamUrl)) {
+                    changeEngine(vlc = true)
+                } else if (autoReconnectCount < 3) {
                     autoReconnectCount++
                     errorMessage = tr("Reconnexion automatique au flux (%1/3)…", autoReconnectCount)
                     isBuffering = true
                     reconnection?.cancel()
                     reconnection = scope.launch {
                         delay(1_000L * autoReconnectCount)
-                        if (item.isLiveChannel) exoPlayer.reconnectToLive() else exoPlayer.prepare()
+                        if (item.isLiveChannel) player.reconnectToLive() else player.prepare()
                     }
                 } else {
                     errorMessage = tr("Flux temporairement indisponible (%1)", error.errorCodeName)
@@ -232,25 +247,23 @@ fun OrientFullscreenVideoPlayer(
                 }
             }
         }
-        exoPlayer.addListener(listener)
+        player.addListener(listener)
         onDispose {
             reconnection?.cancel()
-            exoPlayer.removeListener(listener)
+            player.removeListener(listener)
         }
     }
 
-    // Release ExoPlayer when fullscreen player leaves composition
-    DisposableEffect(Unit) {
-        onDispose {
-            exoPlayer.release()
-        }
+    // Libère le lecteur en quittant l'écran ou en changeant de moteur
+    DisposableEffect(player) {
+        onDispose { player.release() }
     }
 
     // Poll playback position
-    LaunchedEffect(exoPlayer, isPlaying) {
+    LaunchedEffect(player, isPlaying) {
         while (true) {
-            currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            totalDurMs = exoPlayer.duration.coerceAtLeast(0L)
+            currentPosMs = player.currentPosition.coerceAtLeast(0L)
+            totalDurMs = player.duration.coerceAtLeast(0L)
             delay(500L)
         }
     }
@@ -264,7 +277,7 @@ fun OrientFullscreenVideoPlayer(
     }
 
     BackHandler {
-        onClose(exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+        onClose(player.currentPosition.coerceAtLeast(0L), player.duration.coerceAtLeast(0L))
     }
 
     Box(
@@ -277,7 +290,7 @@ fun OrientFullscreenVideoPlayer(
                     showControls = true
                     when (event.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            if (player.isPlaying) player.pause() else player.play()
                             true
                         }
                         KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_DPAD_UP -> {
@@ -294,13 +307,13 @@ fun OrientFullscreenVideoPlayer(
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
                             if (!item.isLiveChannel) {
-                                exoPlayer.seekBack()
+                                player.seekBack()
                                 true
                             } else false
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
                             if (!item.isLiveChannel) {
-                                exoPlayer.seekForward()
+                                player.seekForward()
                                 true
                             } else false
                         }
@@ -318,25 +331,7 @@ fun OrientFullscreenVideoPlayer(
             }
             .testTag("fullscreen_video_player")
     ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    this.resizeMode = resizeMode
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                }
-            },
-            update = { view ->
-                view.player = exoPlayer
-                view.resizeMode = resizeMode
-                view.keepScreenOn = isPlaying || isBuffering
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        VideoSurface(player, resizeMode, keepScreenOn = isPlaying || isBuffering, Modifier.fillMaxSize())
 
         // Buffering / Reconnecting Indicator
         if (isBuffering) {
@@ -351,7 +346,7 @@ fun OrientFullscreenVideoPlayer(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = errorMessage ?: tr("Chargement rapide du flux Media3…"),
+                    text = errorMessage ?: tr("Chargement de la vidéo…"),
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White
                 )
@@ -390,8 +385,8 @@ fun OrientFullscreenVideoPlayer(
                             errorMessage = null
                             autoReconnectCount = 0
                             isBuffering = true
-                            if (item.isLiveChannel) exoPlayer.reconnectToLive() else exoPlayer.prepare()
-                            exoPlayer.play()
+                            if (item.isLiveChannel) player.reconnectToLive() else player.prepare()
+                            player.play()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = OrientElectricBlue),
                         modifier = Modifier.testTag("player_reconnect_button")
@@ -434,7 +429,7 @@ fun OrientFullscreenVideoPlayer(
                 ) {
                     IconButton(
                         onClick = {
-                            onClose(exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.duration.coerceAtLeast(0L))
+                            onClose(player.currentPosition.coerceAtLeast(0L), player.duration.coerceAtLeast(0L))
                         },
                         modifier = Modifier
                             .background(OrientMidnightDark.copy(alpha = 0.7f), CircleShape)
@@ -504,7 +499,15 @@ fun OrientFullscreenVideoPlayer(
                             Text("CC", color = Color.White, style = MaterialTheme.typography.labelMedium)
                         }
 
-                        OutlinedButton(
+                        if (Vlc.isAvailable) OutlinedButton(
+                            onClick = { changeEngine(vlc = !useVlc) },
+                            modifier = Modifier.testTag("player_engine_button")
+                        ) {
+                            Text(if (useVlc) "VLC" else "ExoPlayer", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        // VLC choisit lui-même la qualité.
+                        if (!useVlc) OutlinedButton(
                             onClick = { showQualityDialog = true },
                             modifier = Modifier.testTag("player_quality_button")
                         ) {
@@ -546,7 +549,7 @@ fun OrientFullscreenVideoPlayer(
                         }
                     } else {
                         IconButton(
-                            onClick = { exoPlayer.seekBack() },
+                            onClick = { player.seekBack() },
                             modifier = Modifier
                                 .size(56.dp)
                                 .background(OrientMidnightDark.copy(alpha = 0.75f), CircleShape)
@@ -558,7 +561,7 @@ fun OrientFullscreenVideoPlayer(
 
                     IconButton(
                         onClick = {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            if (player.isPlaying) player.pause() else player.play()
                         },
                         modifier = Modifier
                             .size(72.dp)
@@ -585,7 +588,7 @@ fun OrientFullscreenVideoPlayer(
                         }
                     } else {
                         IconButton(
-                            onClick = { exoPlayer.seekForward() },
+                            onClick = { player.seekForward() },
                             modifier = Modifier
                                 .size(56.dp)
                                 .background(OrientMidnightDark.copy(alpha = 0.75f), CircleShape)
@@ -618,7 +621,7 @@ fun OrientFullscreenVideoPlayer(
                                 value = currentPosMs.toFloat(),
                                 onValueChange = { newPos ->
                                     currentPosMs = newPos.toLong()
-                                    exoPlayer.seekTo(currentPosMs)
+                                    player.seekTo(currentPosMs)
                                 },
                                 valueRange = 0f..totalDurMs.toFloat().coerceAtLeast(1f),
                                 colors = SliderDefaults.colors(
@@ -651,7 +654,7 @@ fun OrientFullscreenVideoPlayer(
                             IconButton(
                                 onClick = {
                                     isMuted = !isMuted
-                                    exoPlayer.volume = if (isMuted) 0f else volumeLevel
+                                    player.volume = if (isMuted) 0f else volumeLevel
                                 }
                             ) {
                                 Icon(
@@ -669,7 +672,7 @@ fun OrientFullscreenVideoPlayer(
                                 onValueChange = { v ->
                                     isMuted = false
                                     volumeLevel = v
-                                    exoPlayer.volume = v
+                                    player.volume = v
                                 },
                                 valueRange = 0f..1f,
                                 colors = SliderDefaults.colors(
@@ -693,7 +696,7 @@ fun OrientFullscreenVideoPlayer(
                             }
                         } else {
                             Text(
-                                text = tr("Moteur AndroidX Media3 • HLS / MPEG-TS / MP4 • Audio: %1", selectedAudioLabel),
+                                text = tr("Lecteur %1 • Audio : %2", if (useVlc) "VLC" else "ExoPlayer", selectedAudioLabel),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.7f)
                             )
@@ -724,7 +727,7 @@ fun OrientFullscreenVideoPlayer(
                                 .fillMaxWidth()
                                 .clickable {
                                     selectedQualityLabel = label
-                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    player.trackSelectionParameters = player.trackSelectionParameters
                                         .buildUpon()
                                         .setMaxVideoSize(Int.MAX_VALUE, maxHeight)
                                         .build()
@@ -764,12 +767,16 @@ fun OrientFullscreenVideoPlayer(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    showAudioDialog = false
+                                    if (!useVlc && trackLabel in unsupportedAudioTracks && PlayerEngines.switchToVlc(item.streamUrl)) {
+                                        changeEngine(vlc = true)
+                                        return@clickable
+                                    }
                                     selectedAudioLabel = trackLabel
-                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    player.trackSelectionParameters = player.trackSelectionParameters
                                         .buildUpon()
                                         .setOverrideForType(track)
                                         .build()
-                                    showAudioDialog = false
                                 }
                                 .padding(vertical = 8.dp)
                         ) {
@@ -803,7 +810,7 @@ fun OrientFullscreenVideoPlayer(
                                 .fillMaxWidth()
                                 .clickable {
                                     selectedSubtitleLabel = subLabel
-                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    player.trackSelectionParameters = player.trackSelectionParameters
                                         .buildUpon()
                                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subLabel == "Désactivés")
                                         .apply { availableSubtitles[subLabel]?.let { setOverrideForType(it) } }
@@ -840,14 +847,15 @@ fun OrientMiniPlayerPreview(
     val context = LocalContext.current
     var isBuffering by remember { mutableStateOf(true) }
 
-    val miniPlayer = remember(context) {
-        iptvPlayerBuilder(context).build().apply {
+    var useVlc by remember(streamUrl, PlayerEngines.choice) { mutableStateOf(PlayerEngines.startsWithVlc(streamUrl)) }
+    val miniPlayer = remember(context, useVlc) {
+        PlayerEngines.create(context, useVlc) { true }.apply {
             playWhenReady = true
             volume = 0.85f
         }
     }
 
-    LaunchedEffect(streamUrl) {
+    LaunchedEffect(miniPlayer, streamUrl) {
         isBuffering = true
         if (miniPlayer.mediaItemCount > 0) {
             miniPlayer.stop()
@@ -860,17 +868,26 @@ fun OrientMiniPlayerPreview(
 
     PauseInBackground(miniPlayer, isLive = true)
 
-    DisposableEffect(miniPlayer) {
+    DisposableEffect(miniPlayer, streamUrl) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
             }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                if (!useVlc && tracks.needsVlc() && PlayerEngines.switchToVlc(streamUrl)) useVlc = true
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (!useVlc && error.needsVlc() && PlayerEngines.switchToVlc(streamUrl)) useVlc = true
+            }
         }
         miniPlayer.addListener(listener)
-        onDispose {
-            miniPlayer.removeListener(listener)
-            miniPlayer.release()
-        }
+        onDispose { miniPlayer.removeListener(listener) }
+    }
+
+    DisposableEffect(miniPlayer) {
+        onDispose { miniPlayer.release() }
     }
 
     Box(
@@ -881,19 +898,7 @@ fun OrientMiniPlayerPreview(
             .clickable { onOpenFullscreen() }
             .testTag("mini_player_preview")
     ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = miniPlayer
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                }
-            },
-            update = { view ->
-                view.player = miniPlayer
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        VideoSurface(miniPlayer, AspectRatioFrameLayout.RESIZE_MODE_ZOOM, keepScreenOn = false, Modifier.fillMaxSize())
 
         if (isBuffering) {
             CircularProgressIndicator(

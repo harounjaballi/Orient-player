@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
@@ -57,6 +58,8 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OrientBorderBlue
 import com.example.ui.theme.OrientCoralRed
 import com.example.ui.theme.OrientDeepNavy
+import com.example.ui.player.PlayerEngine
+import com.example.ui.player.PlayerEngines
 import com.example.ui.theme.OrientElectricBlue
 import com.example.ui.theme.OrientSurfaceNavy
 import com.example.ui.theme.OrientTextSecondary
@@ -75,6 +78,7 @@ fun SettingsScreen(
     serverStatus: String,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSelectTheme: (OrientThemeStyle) -> Unit,
+    onSelectPlayer: (PlayerEngine) -> Unit,
     onToggleAutoUpdate: (Boolean) -> Unit,
     onUpdateParental: (enabled: Boolean, currentPin: String, newPin: String) -> Unit,
     onRefreshPlaylists: () -> Unit,
@@ -160,6 +164,41 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.PlayCircle, contentDescription = null, tint = OrientTurquoise)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = tr("Lecteur vidéo"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PlayerEngine.entries.forEach { engine ->
+                            FilterChip(
+                                selected = PlayerEngines.choice == engine,
+                                onClick = { onSelectPlayer(engine) },
+                                label = { Text(tr(engine.label)) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = OrientElectricBlue,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = OrientSurfaceNavy,
+                                    labelColor = OrientTextSecondary
+                                )
+                            )
+                        }
+                    }
+                    Text(
+                        text = tr("Automatique : ExoPlayer, puis VLC si un son ou une image n’est pas pris en charge."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OrientTextSecondary
+                    )
                 }
             }
         }
@@ -366,7 +405,12 @@ fun SettingsScreen(
                         color = Color.White
                     )
                     Text(
-                        text = tr("Plateforme : %1 (%2) • Moteur : AndroidX Media3 1.5.1", identity.deviceType, identity.deviceModel),
+                        text = tr("Plateforme : %1 (%2) • Lecteurs : ExoPlayer et VLC", identity.deviceType, identity.deviceModel),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = OrientTextSecondary
+                    )
+                    Text(
+                        text = tr("VLC : moteur LibVLC de VideoLAN, licence LGPL 2.1 (code.videolan.org/videolan/libvlcjni)"),
                         style = MaterialTheme.typography.bodySmall,
                         color = OrientTextSecondary
                     )
