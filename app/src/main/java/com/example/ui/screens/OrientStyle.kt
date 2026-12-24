@@ -705,7 +705,7 @@ internal fun DrawScope.drawWaves() {
     drawRect(Brush.verticalGradient(listOf(NightBlue, NightMid, NightBlue)))
     drawRect(
         Brush.radialGradient(
-            listOf(Violet.copy(alpha = 0.45f), Color.Transparent),
+            listOf(Violet.copy(alpha = 0.3f), Color.Transparent),
             center = Offset(size.width, size.height * 0.95f), radius = size.width * 0.3f
         )
     )

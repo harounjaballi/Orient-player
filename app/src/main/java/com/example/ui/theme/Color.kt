@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.toArgb
 
 /** Thème en cours. Les couleurs ci-dessous le lisent : tous les écrans se redessinent quand il change. */
@@ -13,10 +15,11 @@ object OrientColors {
 }
 
 /**
- * Couleurs d'un thème, calculées à partir du thème bleu nuit.
+ * Couleurs d'un thème, calculées à partir des couleurs vives d'origine ci-dessous.
  * [tint] transforme une couleur ; le second paramètre est vrai pour un fond de bouton, sur lequel le texte est blanc.
+ * [artSaturation] règle l'intensité des images de l'accueil : 1 pour l'image d'origine.
  */
-class OrientPalette private constructor(tint: (Color, Boolean) -> Color) {
+class OrientPalette private constructor(artSaturation: Float = 1f, tint: (Color, Boolean) -> Color) {
     val midnightDark = tint(Color(0xFF03060E), false)
     val deepNavy = tint(Color(0xFF081022), false)
     val surfaceNavy = tint(Color(0xFF0E1A36), false)
@@ -70,9 +73,20 @@ class OrientPalette private constructor(tint: (Color, Boolean) -> Color) {
     val activeBorder = Brush.linearGradient(listOf(violetLight, activeBorderEnd))
     val panelBrush = Brush.linearGradient(listOf(panelBlue.copy(alpha = 0.92f), panelEnd.copy(alpha = 0.92f)))
     val badgeBrush = Brush.verticalGradient(listOf(badgeStart, badgeEnd))
+    val artFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(artSaturation) })
 
     companion object {
-        val Midnight = OrientPalette { color, _ -> color }
+        /** Bleu nuit grisé : les fonds restent discrets, l'œil va au contenu. */
+        val Midnight = OrientPalette(artSaturation = 0.75f) { color, isFill ->
+            color.shift { hue, saturation, value ->
+                when {
+                    isFill -> Triple(hue, saturation * 0.6f, value * 0.75f)
+                    value < 0.25f -> Triple(222f, saturation * 0.55f, value * 0.95f)
+                    value < 0.7f -> Triple(hue, saturation * 0.55f, value * 0.8f)
+                    else -> Triple(hue, saturation * 0.6f, value * 0.95f)
+                }
+            }
+        }
 
         /** Fonds noirs et accents turquoise. */
         val Amoled = OrientPalette { color, isFill ->
