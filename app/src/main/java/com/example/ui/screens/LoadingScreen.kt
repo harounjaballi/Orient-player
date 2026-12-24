@@ -24,6 +24,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.i18n.tr
+import com.example.ui.theme.SoftText
+import com.example.ui.theme.VioletLight
 import kotlinx.coroutines.delay
 
 private const val SKIP_DELAY_MS = 20_000L
