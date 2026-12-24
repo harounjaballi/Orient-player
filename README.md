@@ -2,8 +2,10 @@
 
 - `app/` : application Android (TV, box, téléphone)
 - `supabase/schema.sql` : base de données sécurisée
+- `supabase/revendeurs.sql` : comptes, revendeurs et points (à exécuter après `schema.sql`)
+- `supabase/functions/comptes` : création des comptes de connexion (Edge Function, `verify_jwt` activé)
 - `sites/client/` : site public (accueil et démonstration, Playlist, Téléchargement, Contact) ; le client y gère ses playlists avec sa MAC et sa clé appareil
-- `sites/admin/` : dashboard d'activation des appareils
+- `sites/admin/` : panneau du super admin, des revendeurs et des utilisateurs
 
 ## En ligne
 

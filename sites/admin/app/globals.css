@@ -30,3 +30,9 @@ button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent);
 table { width: 100%; border-collapse: collapse; background: var(--panel); font-size: 14px; }
 th, td { text-align: left; padding: 12px; border-bottom: 1px solid var(--line); vertical-align: top; } th { color: var(--muted); font-weight: 600; }
 tr:last-child td { border-bottom: 0; } td select { width: auto; padding: 7px 9px; } td button { padding: 7px 10px; }
+.balance { font-weight: 700; color: var(--accent); padding: 0 6px; } .tabs { margin-bottom: 20px; }
+.inline { grid-template-columns: minmax(0, 340px) auto; align-items: end; justify-content: start; } .found { display: grid; gap: 14px; max-width: 520px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); } .found p { margin: 0; }
+fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; } legend { font-size: 14px; color: var(--muted); padding: 0; margin-bottom: 8px; }
+.choice { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 12px; cursor: pointer; } .choice input { width: auto; margin-top: 4px; accent-color: var(--accent); } .choice strong { color: var(--text); font-size: 16px; } .choice:has(:checked) { border-color: var(--accent); }
+td .amount { width: 96px; padding: 7px 9px; }
+@media (max-width: 560px) { .inline { grid-template-columns: 1fr; } .inline button { justify-self: start; } }
