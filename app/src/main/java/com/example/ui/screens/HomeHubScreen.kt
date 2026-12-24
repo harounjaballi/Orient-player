@@ -252,7 +252,7 @@ fun HomeHubScreen(
                     Column {
                         BrandName(26.sp, OrientGradients.PrimaryButtonBrush)
                         Text(
-                            text = "YOUR MEDIA. YOUR WORLD",
+                            text = "BEYOND THE SCREEN",
                             color = OrientTextSecondary,
                             fontSize = 9.sp,
                             letterSpacing = 1.6.sp,
