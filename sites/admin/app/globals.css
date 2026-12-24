@@ -36,3 +36,9 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; } legend 
 .choice { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 12px; cursor: pointer; } .choice input { width: auto; margin-top: 4px; accent-color: var(--accent); } .choice strong { color: var(--text); font-size: 16px; } .choice:has(:checked) { border-color: var(--accent); }
 td .amount { width: 96px; padding: 7px 9px; }
 @media (max-width: 560px) { .inline { grid-template-columns: 1fr; } .inline button { justify-self: start; } }
+.verdict h2 { margin: 0 0 8px; } .verdict.ok h2 { color: var(--ok); } .verdict.warn h2 { color: var(--warn); } .verdict.bad h2 { color: var(--bad); }
+.stat { border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; background: var(--panel-2); }
+.gauge { margin-top: 16px; } .gauge progress { width: 100%; height: 10px; margin-top: 6px; display: block; appearance: none; border: 0; border-radius: 5px; overflow: hidden; background: var(--bg); }
+.gauge progress::-webkit-progress-bar { background: var(--bg); } .gauge progress::-webkit-progress-value { background: var(--accent); } .gauge progress::-moz-progress-bar { background: var(--accent); }
+.gauge progress.warn::-webkit-progress-value { background: var(--warn); } .gauge progress.warn::-moz-progress-bar { background: var(--warn); } .gauge progress.bad::-webkit-progress-value { background: var(--bad); } .gauge progress.bad::-moz-progress-bar { background: var(--bad); }
+.notes { margin: 14px 0 0; padding-left: 20px; display: grid; gap: 6px; }
