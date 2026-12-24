@@ -1,6 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.material3.ripple
+import com.example.ui.theme.TvFocusIndication
 import com.example.ui.theme.rememberTvFocusScope
 import com.example.ui.theme.WavePink
 import com.example.ui.theme.WaveBlue
@@ -160,7 +160,7 @@ internal fun OrientFrame(
     commands: @Composable RowScope.() -> Unit,
     content: @Composable RowScope.(showPromo: Boolean) -> Unit
 ) {
-    val tvFocus = rememberTvFocusScope()
+    val tvFocus = rememberTvFocusScope(currentTab)
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -718,7 +718,7 @@ internal fun Modifier.tvClickable(shape: Shape, onClick: () -> Unit): Modifier =
         .onFocusChanged { focused = it.isFocused }
         .clip(shape)
         .then(if (focused) Modifier.background(Color.White.copy(alpha = 0.14f)).border(2.dp, Color.White, shape) else Modifier)
-        .clickable(interactionSource = null, indication = ripple(), onClick = onClick)
+        .clickable(interactionSource = null, indication = TvFocusIndication.PressOnly, onClick = onClick)
 }
 
 internal fun DrawScope.drawWaves() {

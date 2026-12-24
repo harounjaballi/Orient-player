@@ -190,7 +190,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.SERIES, OrientNavTab.RADIOS, OrientNavTab.FAVORITES
     )
     val showsLiveTv = currentTab == OrientNavTab.LIVE_TV
-    val tvFocus = rememberTvFocusScope(enabled = !hasOwnFrame)
+    val tvFocus = rememberTvFocusScope(currentTab, enabled = !hasOwnFrame)
 
     Column(
         modifier = Modifier

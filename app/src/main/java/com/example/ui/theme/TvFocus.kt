@@ -40,11 +40,22 @@ internal fun usesRemote(): Boolean = LocalInputModeManager.current.inputMode == 
  */
 internal class TvFocusScope {
     var hasFocus by mutableStateOf(false)
+    private var targetHasFocus = false
     private val rootRequester = FocusRequester()
     private val targetRequester = FocusRequester()
 
     val root: Modifier get() = Modifier.focusRequester(rootRequester).onFocusChanged { hasFocus = it.hasFocus }.focusGroup()
-    val target: Modifier get() = Modifier.focusRequester(targetRequester).focusGroup()
+    val target: Modifier get() = Modifier.focusRequester(targetRequester).onFocusChanged { targetHasFocus = it.hasFocus }.focusGroup()
+
+    /** Nouvelle page : la sélection commence dans son contenu, pas dans la barre du bas. */
+    suspend fun enter() {
+        delay(80)
+        repeat(10) {
+            if (targetHasFocus) return
+            runCatching { targetRequester.requestFocus() }
+            delay(60)
+        }
+    }
 
     suspend fun restore() {
         delay(80) // laisse l'écran choisir lui-même son premier élément
@@ -57,20 +68,28 @@ internal class TvFocusScope {
 }
 
 @Composable
-internal fun rememberTvFocusScope(enabled: Boolean = true): TvFocusScope {
+internal fun rememberTvFocusScope(page: Any, enabled: Boolean = true): TvFocusScope {
     val scope = remember { TvFocusScope() }
     val active = enabled && usesRemote()
+    LaunchedEffect(active, page) { if (active) scope.enter() }
     LaunchedEffect(active, scope.hasFocus) { if (active && !scope.hasFocus) scope.restore() }
     return scope
 }
 
 /** Contour blanc autour de l'élément sélectionné à la télécommande, pour tout ce qui est cliquable. */
-internal object TvFocusIndication : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = OutlineNode(interactionSource)
-    override fun hashCode() = 1
+internal class TvFocusIndication private constructor(private val outline: Boolean) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = OutlineNode(interactionSource, outline)
+    override fun hashCode() = outline.hashCode()
     override fun equals(other: Any?) = other === this
 
-    private class OutlineNode(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode {
+    companion object {
+        val Outline = TvFocusIndication(outline = true)
+
+        /** Pour un élément qui dessine déjà son contour : réagit seulement à l'appui. */
+        val PressOnly = TvFocusIndication(outline = false)
+    }
+
+    private class OutlineNode(private val source: InteractionSource, private val outline: Boolean) : Modifier.Node(), DrawModifierNode {
         private var focused = false
         private var pressed = false
 
@@ -78,7 +97,7 @@ internal object TvFocusIndication : IndicationNodeFactory {
             coroutineScope.launch {
                 source.interactions.collect { interaction ->
                     when (interaction) {
-                        is FocusInteraction.Focus -> focused = true
+                        is FocusInteraction.Focus -> focused = outline
                         is FocusInteraction.Unfocus -> focused = false
                         is PressInteraction.Press -> pressed = true
                         is PressInteraction.Release, is PressInteraction.Cancel -> pressed = false

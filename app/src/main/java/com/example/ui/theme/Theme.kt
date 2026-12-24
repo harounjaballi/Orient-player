@@ -96,7 +96,7 @@ fun OrientPlayerTheme(
         shapes = OrientShapes
     ) {
         CompositionLocalProvider(
-            LocalIndication provides TvFocusIndication,
+            LocalIndication provides TvFocusIndication.Outline,
             // Boutons Material : la sélection à la télécommande est à peine visible par défaut.
             LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = RippleAlpha(0.16f, 0.42f, 0.12f, 0.16f)),
             content = content
