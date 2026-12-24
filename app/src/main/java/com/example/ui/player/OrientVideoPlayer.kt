@@ -176,7 +176,8 @@ fun OrientFullscreenVideoPlayer(
         var reconnection: Job? = null
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING
+                // À l'arrêt après une coupure, onPlayerError décide : reconnexion en cours ou message final.
+                if (playbackState != Player.STATE_IDLE) isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     errorMessage = null
                     autoReconnectCount = 0
@@ -532,7 +533,8 @@ fun OrientFullscreenVideoPlayer(
                 }
 
                 // CENTER CONTROLS: Play/Pause, Seek -10/+10s OR Rapid Channel Zapping CH-/CH+
-                Row(
+                // Cachés pendant le chargement ou une erreur, affichés au même endroit.
+                if (errorMessage == null) Row(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically
