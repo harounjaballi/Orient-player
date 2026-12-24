@@ -409,6 +409,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     serverStatus = serverStatus,
                     onSelectLanguage = { viewModel.setAppLanguage(it) },
                     onSelectTheme = { viewModel.setThemeStyle(it) },
+                    onSelectPlayer = { viewModel.setPlayerEngine(it) },
                     onToggleAutoUpdate = { viewModel.setAutoUpdatePlaylist(it) },
                     onUpdateParental = { enabled, currentPin, newPin -> viewModel.updateParentalControl(enabled, currentPin, newPin) },
                     onRefreshPlaylists = { viewModel.syncNow() },

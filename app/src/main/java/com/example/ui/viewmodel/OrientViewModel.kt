@@ -1,5 +1,7 @@
 package com.example.ui.viewmodel
 
+import com.example.ui.player.PlayerEngine
+import com.example.ui.player.PlayerEngines
 import com.example.ui.theme.OrientColors
 import com.example.core.i18n.AppText
 import com.example.core.i18n.tr
@@ -301,6 +303,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         AppText.language = _language.value.code
+        PlayerEngines.choice = PlayerEngine.entries.find { it.name == prefs.getString("player_engine", null) } ?: PlayerEngine.AUTO
         OrientColors.palette = _themeStyle.value.palette
         viewModelScope.launch {
             while (true) {
@@ -655,6 +658,11 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         _themeStyle.value = style
         OrientColors.palette = style.palette
         prefs.edit().putString("theme_style", style.name).apply()
+    }
+
+    fun setPlayerEngine(engine: PlayerEngine) {
+        PlayerEngines.choice = engine
+        prefs.edit().putString("player_engine", engine.name).apply()
     }
 
     fun setAppLanguage(lang: AppLanguage) {

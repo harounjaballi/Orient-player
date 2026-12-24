@@ -73,6 +73,14 @@ android {
     compose = true
     buildConfig = true
   }
+  packaging {
+    jniLibs {
+      // Compressé dans l'APK : téléchargement deux fois plus léger.
+      useLegacyPackaging = true
+      // TV, box et téléphones sont en ARM ; sur x86 (émulateurs), l'app garde ExoPlayer seul.
+      excludes += listOf("lib/x86/libvlc*.so", "lib/x86_64/libvlc*.so", "lib/x86/libc++_shared.so", "lib/x86_64/libc++_shared.so")
+    }
+  }
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
@@ -142,6 +150,7 @@ dependencies {
   implementation(libs.androidx.media3.exoplayer.dash)
   implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.common)
+  implementation(libs.libvlc)
   implementation(libs.zxing.core)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
