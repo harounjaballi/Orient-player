@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.rememberTvFocusScope
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
@@ -17,7 +18,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -190,13 +190,14 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.SERIES, OrientNavTab.RADIOS, OrientNavTab.FAVORITES
     )
     val showsLiveTv = currentTab == OrientNavTab.LIVE_TV
+    val tvFocus = rememberTvFocusScope(enabled = !hasOwnFrame)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(OrientGradients.BackgroundVerticalBrush)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .focusable()
+            .then(tvFocus.root)
             .onKeyEvent { event ->
                 if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     when (event.nativeKeyEvent.keyCode) {
@@ -260,7 +261,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
             }
         }
 
-        Box(modifier = Modifier.weight(1f)) {
+        Box(modifier = Modifier.weight(1f).then(tvFocus.target)) {
             when (currentTab) {
                 OrientNavTab.HOME_HUB -> HomeHubScreen(
                     selectedCardIndex = selectedHomeCardIndex,

@@ -1,5 +1,11 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.RippleConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,6 +82,7 @@ val OrientShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrientPlayerTheme(
     themeStyle: OrientThemeStyle = OrientThemeStyle.MIDNIGHT_BLUE,
@@ -86,9 +93,15 @@ fun OrientPlayerTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
-        shapes = OrientShapes,
-        content = content
-    )
+        shapes = OrientShapes
+    ) {
+        CompositionLocalProvider(
+            LocalIndication provides TvFocusIndication,
+            // Boutons Material : la sélection à la télécommande est à peine visible par défaut.
+            LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = RippleAlpha(0.16f, 0.42f, 0.12f, 0.16f)),
+            content = content
+        )
+    }
 }
 
 /**

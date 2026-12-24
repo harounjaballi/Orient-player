@@ -115,7 +115,7 @@ fun GlobalSearchScreen(
             .padding(horizontal = 20.dp, vertical = 10.dp)
             .testTag("global_search_screen")
     ) {
-        OutlinedTextField(
+        TvEditable(RoundedCornerShape(14.dp)) { field -> OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
             leadingIcon = {
@@ -139,10 +139,10 @@ fun GlobalSearchScreen(
                 unfocusedContainerColor = OrientDeepNavy
             ),
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
+            modifier = field
                 .fillMaxWidth()
                 .testTag("search_screen_input")
-        )
+        ) }
 
         Spacer(modifier = Modifier.height(12.dp))
 

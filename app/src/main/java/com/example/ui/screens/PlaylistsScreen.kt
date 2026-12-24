@@ -352,7 +352,7 @@ internal fun AddPlaylistDialog(
 }
 
 @Composable
-private fun DialogField(value: String, label: String, isPassword: Boolean = false, isUrl: Boolean = false, onChange: (String) -> Unit) {
+private fun DialogField(value: String, label: String, isPassword: Boolean = false, isUrl: Boolean = false, onChange: (String) -> Unit) = TvEditable(RoundedCornerShape(6.dp)) { field ->
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -362,6 +362,6 @@ private fun DialogField(value: String, label: String, isPassword: Boolean = fals
             keyboardType = if (isUrl) KeyboardType.Uri else if (isPassword) KeyboardType.Password else KeyboardType.Text
         ),
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-        modifier = Modifier.fillMaxWidth()
+        modifier = field.fillMaxWidth()
     )
 }

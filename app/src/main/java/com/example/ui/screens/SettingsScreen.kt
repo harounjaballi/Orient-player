@@ -452,13 +452,13 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun PinField(value: String, label: String, onChange: (String) -> Unit) {
+private fun PinField(value: String, label: String, onChange: (String) -> Unit) = TvEditable(RoundedCornerShape(6.dp)) { field ->
     OutlinedTextField(
         value = value,
         onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) onChange(it) },
         label = { Text(label) },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
-        modifier = Modifier.width(170.dp)
+        modifier = field.width(170.dp)
     )
 }

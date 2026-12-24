@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import com.example.ui.theme.usesRemote
 import com.example.ui.theme.VioletLight
 import com.example.ui.theme.Violet
 import com.example.ui.theme.SoftText
@@ -211,17 +215,17 @@ fun LiveTvScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
+                    TvEditable(RoundedCornerShape(6.dp)) { field -> OutlinedTextField(
                         value = pinInput,
                         onValueChange = { if (it.length <= 4) pinInput = it },
                         label = { Text(tr("Code PIN Parental")) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         isError = pinError,
-                        modifier = Modifier
+                        modifier = field
                             .fillMaxWidth()
                             .testTag("parental_pin_input")
-                    )
+                    ) }
                     if (pinError) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -280,6 +284,16 @@ private fun ChannelPanel(
         if (index >= 0 && !visible) listState.scrollToItem((index - 2).coerceAtLeast(0))
     }
 
+    // À la télécommande, on revient sur la chaîne choisie en quittant le plein écran.
+    val remote = usesRemote()
+    val selectedRow = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (remote && channels.any { it.id == selectedChannelId }) repeat(8) {
+            delay(40)
+            if (runCatching { selectedRow.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+    }
+
     if (channels.isEmpty()) {
         EmptyCatalog(hasPlaylist, isImporting, tr("Aucune chaîne ici"), onAddPlaylist, modifier)
         return
@@ -313,7 +327,8 @@ private fun ChannelPanel(
                 selected = channel.id == selectedChannelId,
                 locked = isLocked(channel),
                 onClick = { onClick(channel) },
-                onToggleFavorite = { onToggleFavorite(channel) }
+                onToggleFavorite = { onToggleFavorite(channel) },
+                modifier = if (channel.id == selectedChannelId) Modifier.focusRequester(selectedRow) else Modifier
             )
         }
     }
@@ -325,9 +340,10 @@ internal fun ChannelRow(
     selected: Boolean,
     locked: Boolean,
     onClick: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column {
+    Column(modifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier

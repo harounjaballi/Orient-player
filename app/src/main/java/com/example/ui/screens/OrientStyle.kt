@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.material3.ripple
+import com.example.ui.theme.rememberTvFocusScope
 import com.example.ui.theme.WavePink
 import com.example.ui.theme.WaveBlue
 import com.example.ui.theme.VioletLight
@@ -158,11 +160,13 @@ internal fun OrientFrame(
     commands: @Composable RowScope.() -> Unit,
     content: @Composable RowScope.(showPromo: Boolean) -> Unit
 ) {
+    val tvFocus = rememberTvFocusScope()
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind { drawWaves() }
             .testTag("screen_${currentTab.name}")
+            .then(tvFocus.root)
     ) {
         val density = LocalDensity.current
         val scale = (maxHeight.value / DESIGN_MIN_HEIGHT).coerceIn(0.7f, 1f)
@@ -176,7 +180,7 @@ internal fun OrientFrame(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OrientHeader(currentTab, tabTitle, onSelectTab)
-                Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) { content(showPromo) }
+                Row(modifier = Modifier.weight(1f).then(tvFocus.target), horizontalArrangement = Arrangement.spacedBy(12.dp)) { content(showPromo) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -714,7 +718,7 @@ internal fun Modifier.tvClickable(shape: Shape, onClick: () -> Unit): Modifier =
         .onFocusChanged { focused = it.isFocused }
         .clip(shape)
         .then(if (focused) Modifier.background(Color.White.copy(alpha = 0.14f)).border(2.dp, Color.White, shape) else Modifier)
-        .clickable(onClick = onClick)
+        .clickable(interactionSource = null, indication = ripple(), onClick = onClick)
 }
 
 internal fun DrawScope.drawWaves() {
