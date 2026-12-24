@@ -107,7 +107,6 @@ internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
     "Ajoutez une playlist pour voir ici vos films et séries" to ("Add a playlist to see your movies and series here" to "أضف قائمة تشغيل لتظهر أفلامك ومسلسلاتك هنا"),
     "Connecté à Internet" to ("Connected to the Internet" to "متصل بالإنترنت"),
     "Pas de connexion Internet" to ("No Internet connection" to "لا يوجد اتصال بالإنترنت"),
-    "Votre univers TV" to ("Your TV world" to "عالمك التلفزيوني"),
     "Retirer des favoris" to ("Remove favourite" to "إزالة من المفضلة"),
     "Ajouter aux favoris" to ("Add to favourites" to "إضافة إلى المفضلة"),
     "Catch Up" to ("Catch Up" to "الإعادة"),

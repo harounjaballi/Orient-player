@@ -11,8 +11,6 @@ import com.example.ui.theme.StarBlue
 import com.example.ui.theme.SoftText
 import com.example.ui.theme.SelectedBorder
 import com.example.ui.theme.SelectedBlue
-import com.example.ui.theme.PromoStart
-import com.example.ui.theme.PromoEnd
 import com.example.ui.theme.PanelBlue
 import com.example.ui.theme.OrientColors
 import com.example.ui.theme.NightMid
@@ -73,7 +71,6 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Radio
-import androidx.compose.material.icons.filled.SatelliteAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsSoccer
@@ -116,7 +113,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -150,7 +146,6 @@ internal val PanelShape = RoundedCornerShape(12.dp)
 
 /**
  * Cadre commun aux écrans TV, Films, Séries, Radios et Favoris : fond, barre du haut et barre de commandes.
- * [content] reçoit vrai quand l'écran est assez haut pour afficher la carte « Votre univers TV ».
  */
 @Composable
 internal fun OrientFrame(
@@ -158,7 +153,7 @@ internal fun OrientFrame(
     tabTitle: (OrientNavTab) -> String,
     onSelectTab: (OrientNavTab) -> Unit,
     commands: @Composable RowScope.() -> Unit,
-    content: @Composable RowScope.(showPromo: Boolean) -> Unit
+    content: @Composable RowScope.() -> Unit
 ) {
     val tvFocus = rememberTvFocusScope(currentTab)
     BoxWithConstraints(
@@ -170,7 +165,6 @@ internal fun OrientFrame(
     ) {
         val density = LocalDensity.current
         val scale = (maxHeight.value / DESIGN_MIN_HEIGHT).coerceIn(0.7f, 1f)
-        val showPromo = maxHeight.value >= 500f
 
         CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale)) {
             Column(
@@ -180,7 +174,7 @@ internal fun OrientFrame(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OrientHeader(currentTab, tabTitle, onSelectTab)
-                Row(modifier = Modifier.weight(1f).then(tvFocus.target), horizontalArrangement = Arrangement.spacedBy(12.dp)) { content(showPromo) }
+                Row(modifier = Modifier.weight(1f).then(tvFocus.target), horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -396,24 +390,6 @@ private fun categoryIcon(category: String, defaultIcon: ImageVector): Pair<Image
         has("seri", "séri", "مسلسل") -> Icons.Default.VideoLibrary to Color(0xFFC9D4FF)
         has("world", "monde", "inter") -> Icons.Default.Public to VioletLight
         else -> defaultIcon to FolderBlue
-    }
-}
-
-@Composable
-internal fun PromoCard() {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .panel(Brush.linearGradient(listOf(PromoStart, PromoEnd)))
-            .padding(horizontal = 12.dp, vertical = 12.dp)
-    ) {
-        Icon(Icons.Default.SatelliteAlt, contentDescription = null, tint = Color(0xFF7FB2FF), modifier = Modifier.size(36.dp))
-        Spacer(modifier = Modifier.width(12.dp))
-        Column {
-            BrandName(15.sp)
-            Text(tr("Votre univers TV"), color = SoftText, fontSize = 11.sp, fontStyle = FontStyle.Italic, maxLines = 1)
-        }
     }
 }
 

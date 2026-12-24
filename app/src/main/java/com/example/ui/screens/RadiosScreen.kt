@@ -93,7 +93,7 @@ fun RadiosScreen(
                 Icon(Icons.Default.Fullscreen, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
         }
-    ) { showPromo ->
+    ) {
         Column(modifier = Modifier.weight(0.215f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CategoryPanel(
                 first = OrientCategory(ALL_COUNTRIES, stations.size),
@@ -103,7 +103,6 @@ fun RadiosScreen(
                 onSelect = { country = it },
                 modifier = Modifier.weight(1f)
             )
-            if (showPromo) PromoCard()
         }
         if (visible.isEmpty()) {
             EmptyPanel(if (stations.isEmpty()) message else tr("Aucune radio ici"), Modifier.weight(0.425f))
