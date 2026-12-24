@@ -108,6 +108,9 @@ class ScreensTest {
         rule.runOnUiThread { viewModel.selectTab(OrientNavTab.MOVIES) }
         rule.waitForIdle()
         capture("telephone_movies")
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.SETTINGS) }
+        rule.waitForIdle()
+        capture("telephone_settings")
         rule.runOnUiThread { viewModel.selectTab(OrientNavTab.LIVE_TV) }
         rule.onNodeWithText("Chaîne +").performClick()
         waitFor { viewModel.selectedChannel.value?.name == "Chaîne 3" }
