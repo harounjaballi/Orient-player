@@ -10,7 +10,7 @@ import { Act, Admin, dateTime, errorText, Panel, PLANS, points, ROLES, supabase 
 
 const ACTIONS: Record<string, string> = {
   NOUVEL_APPAREIL: 'Nouvel appareil', ABONNEMENT: 'Activation', PLAYLIST: 'Playlist enregistrée',
-  PLAYLIST_SUPPRIMEE: 'Playlist supprimée', BLOCAGE: 'Blocage', DEBLOCAGE: 'Déblocage', SUPPRESSION: 'Appareil supprimé',
+  PLAYLIST_SUPPRIMEE: 'Playlist supprimée', BLOCAGE: 'Blocage', DEBLOCAGE: 'Déblocage', SUPPRESSION: 'Appareil supprimé', NETTOYAGE: 'Nettoyage automatique',
 }
 type Tab = 'devices' | 'accounts' | 'points' | 'messages' | 'logs' | 'settings' | 'me'
 
