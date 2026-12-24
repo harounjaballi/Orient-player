@@ -118,6 +118,32 @@ class ScreensTest {
     }
 
     @Test
+    fun lAccueilMontreLesPlusRegardes() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.recommendedItems.value.isNotEmpty() && viewModel.seriesList.value.isNotEmpty() }
+        rule.onNodeWithText("Nouveautés").assertExists()
+
+        fun regarder(titre: String, jusqua: Long, reprise: Boolean = false) {
+            val film = viewModel.movies.value.first { it.title == titre }
+            rule.runOnUiThread { viewModel.playMovie(film, reprise); viewModel.savePlaybackProgressAndClose(jusqua, 5_400_000L) }
+            waitFor { viewModel.movies.value.first { it.title == titre }.let { it.resumePositionMs == jusqua && it.lastWatchedMillis > film.lastWatchedMillis } }
+        }
+        regarder("Film 9", 20_000L) // trop court
+        assertEquals(0, viewModel.recommendedItems.value.first().views)
+        regarder("Film 3", 120_000L)
+        regarder("Film 7", 120_000L)
+        regarder("Film 7", 300_000L, reprise = true) // une reprise ne compte pas deux fois
+        regarder("Film 3", 180_000L)
+        waitFor { viewModel.recommendedItems.value.firstOrNull()?.views == 2 }
+        assertEquals(listOf("Film 3" to 2, "Film 7" to 1), viewModel.recommendedItems.value.map { it.title to it.views })
+        rule.waitForIdle()
+        rule.onNodeWithText("Les plus regardés").assertExists()
+        capture("accueil_plus_regardes")
+    }
+
+    @Test
     fun radiosParPays() {
         val stations = (1..12).map {
             RadioStation("r$it", "Radio $it", if (it % 3 == 0) "France" else "Tunisie", "pop • info", "MP3 • 128 kbps", "", "http://127.0.0.1:1/r$it")

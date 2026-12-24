@@ -81,14 +81,15 @@ data class ActivePlaybackItem(
     val startPositionMs: Long = 0L
 )
 
-/** Élément mis en avant sur l'accueil, tiré du catalogue de l'utilisateur. */
+/** Élément mis en avant sur l'accueil. [views] vaut 0 pour un ajout récent, affiché tant que rien n'a été regardé. */
 data class RecommendedMediaItem(
     val id: String,
     val title: String,
     val categoryBadge: String,
     val posterUrl: String,
     val movie: VodMovieEntity? = null,
-    val series: SeriesEntity? = null
+    val series: SeriesEntity? = null,
+    val views: Int = 0
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -283,13 +284,15 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recommendedItems: StateFlow<List<RecommendedMediaItem>> = combine(movies, seriesList) { movieList, series ->
-        val inProgress = movieList.filter { it.resumePositionMs > 0L }.sortedByDescending { it.lastWatchedMillis }.take(4)
-        val recentMovies = movieList.asReversed().asSequence()
-            .filter { it.posterUrl.isNotEmpty() && it.resumePositionMs == 0L }.take(6).toList()
-        val recentSeries = series.asReversed().asSequence().filter { it.posterUrl.isNotEmpty() }.take(6).toList()
-        inProgress.map { it.toRecommendation("Reprendre") } +
-            recentMovies.map { it.toRecommendation("Film") } +
-            recentSeries.map { RecommendedMediaItem("s${it.id}", it.title, tr("Série"), it.posterUrl, series = it) }
+        val mostWatched = (
+            movieList.filter { it.watchCount > 0 }.map { it.lastWatchedMillis to it.toHomeItem() } +
+                series.filter { it.watchCount > 0 }.map { it.lastWatchedMillis to it.toHomeItem() }
+            ).sortedWith(compareByDescending<Pair<Long, RecommendedMediaItem>> { it.second.views }.thenByDescending { it.first })
+            .take(MOST_WATCHED_COUNT).map { it.second }
+        mostWatched.ifEmpty {
+            movieList.asReversed().asSequence().filter { it.posterUrl.isNotEmpty() }.take(6).map { it.toHomeItem() }.toList() +
+                series.asReversed().asSequence().filter { it.posterUrl.isNotEmpty() }.take(6).map { it.toHomeItem() }
+        }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var catchUpJob: Job? = null
@@ -574,11 +577,14 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         _fullscreenPlayback.value = null
         if (active == null || active.isLiveChannel) return
 
+        // Une lecture compte quand elle dépasse la première minute ; une reprise n'est pas comptée deux fois.
+        val newView = active.startPositionMs < VIEW_THRESHOLD_MS && positionMs >= VIEW_THRESHOLD_MS
         viewModelScope.launch {
             if (active.movieId != null && durationMs > 0) {
-                repository.updateMovieProgress(active.movieId, positionMs, durationMs)
+                repository.updateMovieProgress(active.movieId, positionMs, durationMs, newView)
             } else if (active.seriesId != null && active.episodeId != null && durationMs > 0) {
                 repository.updateEpisodeProgress(active.seriesId, active.episodeId, positionMs, durationMs)
+                if (newView) repository.addSeriesView(active.seriesId)
             }
         }
     }
@@ -587,6 +593,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         val active = _fullscreenPlayback.value ?: return
         val nextEp = active.nextEpisode ?: return
         val series = seriesList.value.find { it.id == active.seriesId } ?: return
+        if (active.startPositionMs < VIEW_THRESHOLD_MS) viewModelScope.launch { repository.addSeriesView(series.id) }
         playEpisode(series, nextEp, resume = false)
     }
 
@@ -707,8 +714,11 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun VodMovieEntity.toRecommendation(badge: String) =
-        RecommendedMediaItem("m$id", title, badge, posterUrl, movie = this)
+    private fun VodMovieEntity.toHomeItem() =
+        RecommendedMediaItem("m$id", title, tr("Film"), posterUrl, movie = this, views = watchCount)
+
+    private fun SeriesEntity.toHomeItem() =
+        RecommendedMediaItem("s$id", title, tr("Série"), posterUrl, series = this, views = watchCount)
 
     private fun LiveChannelEntity.liveSubtitle() =
         if (currentProgramTitle.isEmpty()) tr("EN DIRECT • %1", category)
@@ -735,6 +745,8 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         const val ALL_PLAYLISTS = 0L
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_ACTIVATION_SEEN = "activation_seen"
+        private const val MOST_WATCHED_COUNT = 16
+        private const val VIEW_THRESHOLD_MS = 60_000L
         private const val CHANNEL_SETTLE_MS = 1_200L
         private const val CLOCK_INTERVAL_MS = 2 * 60_000L
         private const val SYNC_INTERVAL_MS = 15 * 60_000L

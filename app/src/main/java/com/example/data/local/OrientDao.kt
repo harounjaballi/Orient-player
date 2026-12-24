@@ -82,7 +82,8 @@ interface OrientDao {
                     isFavorite = old.isFavorite,
                     resumePositionMs = old.resumePositionMs,
                     totalDurationMs = old.totalDurationMs,
-                    lastWatchedMillis = old.lastWatchedMillis
+                    lastWatchedMillis = old.lastWatchedMillis,
+                    watchCount = old.watchCount
                 )
             }
         )
@@ -97,7 +98,8 @@ interface OrientDao {
                     id = old.id,
                     isFavorite = old.isFavorite,
                     lastWatchedEpisodeId = old.lastWatchedEpisodeId,
-                    lastWatchedMillis = old.lastWatchedMillis
+                    lastWatchedMillis = old.lastWatchedMillis,
+                    watchCount = old.watchCount
                 )
             }
         )
@@ -139,8 +141,8 @@ interface OrientDao {
     @Query("UPDATE vod_movies SET isFavorite = :isFavorite WHERE id = :movieId")
     suspend fun setMovieFavorite(movieId: Long, isFavorite: Boolean)
 
-    @Query("UPDATE vod_movies SET resumePositionMs = :positionMs, totalDurationMs = :durationMs, lastWatchedMillis = :timestamp WHERE id = :movieId")
-    suspend fun updateMovieProgress(movieId: Long, positionMs: Long, durationMs: Long, timestamp: Long)
+    @Query("UPDATE vod_movies SET resumePositionMs = :positionMs, totalDurationMs = :durationMs, lastWatchedMillis = :timestamp, watchCount = watchCount + :views WHERE id = :movieId")
+    suspend fun updateMovieProgress(movieId: Long, positionMs: Long, durationMs: Long, timestamp: Long, views: Int)
 
     @Query("DELETE FROM vod_movies WHERE playlistId = :playlistId")
     suspend fun deleteMoviesByPlaylist(playlistId: Long)
@@ -196,6 +198,9 @@ interface OrientDao {
 
     @Query("UPDATE episodes SET resumePositionMs = :positionMs, totalDurationMs = :durationMs WHERE id = :episodeId")
     suspend fun updateEpisodeProgress(episodeId: Long, positionMs: Long, durationMs: Long)
+
+    @Query("UPDATE series SET watchCount = watchCount + 1, lastWatchedMillis = :timestamp WHERE id = :seriesId")
+    suspend fun addSeriesView(seriesId: Long, timestamp: Long)
 
     @Query("UPDATE series SET lastWatchedEpisodeId = :episodeId, lastWatchedMillis = :timestamp WHERE id = :seriesId")
     suspend fun updateSeriesLastWatched(seriesId: Long, episodeId: Long, timestamp: Long)
