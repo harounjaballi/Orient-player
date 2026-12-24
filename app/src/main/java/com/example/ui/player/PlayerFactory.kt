@@ -41,8 +41,8 @@ internal fun PauseInBackground(player: Player?, isLive: Boolean) {
         vlc?.attach()
         if (resumeOnReturn && player != null) {
             resumeOnReturn = false
-            if (isLive) player.reconnectToLive() else if (vlc != null) player.prepare()
             player.play()
+            if (isLive) player.reconnectToLive() else if (vlc != null) player.prepare()
         }
     }
 }
