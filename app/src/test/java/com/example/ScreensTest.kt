@@ -1,5 +1,11 @@
 package com.example
 
+import org.junit.Assert.assertFalse
+import com.sun.net.httpserver.HttpServer
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
+import java.net.InetSocketAddress
 import com.example.ui.viewmodel.AppLanguage
 import com.example.ui.theme.OrientThemeStyle
 import com.example.core.i18n.TRANSLATIONS
@@ -170,9 +176,55 @@ class ScreensTest {
         rule.onNodeWithText(viewModel.deviceIdentity.value.deviceKey).assertExists()
         rule.onNodeWithText("Exit").assertExists()
         rule.onNodeWithText("Refresh").performClick()
-        waitFor { viewModel.showActivation.value == false }
+        waitFor { viewModel.showActivation.value == false && viewModel.isContentReady.value }
         rule.waitForIdle()
         rule.onNodeWithText("Refresh").assertDoesNotExist()
+    }
+
+    /** Refresh télécharge la playlist : l'accueil ne s'ouvre qu'avec toutes les chaînes et tous les films en mémoire. */
+    @Test
+    fun refreshChargeLaPlaylistAvantLAccueil() {
+        val m3u = buildString {
+            append("#EXTM3U\n")
+            for (i in 1..14_446) append("#EXTINF:-1 tvg-id=\"c$i\" group-title=\"Bouquet ${i % 300}\",Chaîne $i\nhttp://127.0.0.1:1/live/u/p/$i.ts\n")
+            for (i in 1..8_000) append("#EXTINF:-1 group-title=\"Films ${i % 60}\",Film $i\nhttp://127.0.0.1:1/movie/u/p/$i.mkv\n")
+        }.toByteArray()
+        val send = CountDownLatch(1)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = Executors.newCachedThreadPool()
+        server.createContext("/") { exchange ->
+            send.await(30, TimeUnit.SECONDS)
+            exchange.sendResponseHeaders(200, m3u.size.toLong())
+            exchange.responseBody.use { it.write(m3u) }
+        }
+        server.start()
+        try {
+            val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+            waitFor { viewModel.showActivation.value == true && viewModel.deviceStatus.value == "ACTIVE" && viewModel.isContentReady.value }
+            runBlocking {
+                OrientDatabase.getInstance(rule.activity).orientDao().insertPlaylist(
+                    PlaylistConfigEntity(deviceMac = "", name = "Grande", protocol = "M3U", serverUrl = "http://127.0.0.1:${server.address.port}/liste.m3u")
+                )
+            }
+            rule.runOnUiThread { viewModel.refreshActivation() }
+            waitFor { viewModel.showActivation.value == false && viewModel.importingPlaylistIds.value.isNotEmpty() }
+            assertFalse(viewModel.isContentReady.value)
+            rule.onNodeWithTag("loading_screen").assertExists()
+            rule.onNodeWithText("Téléchargement de la playlist…").assertExists()
+            capture("chargement")
+
+            val start = System.currentTimeMillis()
+            send.countDown()
+            rule.waitUntil(60_000) { viewModel.isContentReady.value }
+            println("Playlist de 22 446 lignes prête en ${System.currentTimeMillis() - start} ms")
+            assertEquals(14_446, viewModel.channels.value.size)
+            assertEquals(8_000, viewModel.movies.value.size)
+            rule.waitForIdle()
+            rule.onNodeWithTag("loading_screen").assertDoesNotExist()
+        } finally {
+            send.countDown()
+            server.stop(0)
+        }
     }
 
     @Test
@@ -285,7 +337,7 @@ class ScreensTest {
     private fun entrer(viewModel: OrientViewModel) {
         waitFor { viewModel.deviceStatus.value == "ACTIVE" }
         rule.runOnUiThread { viewModel.refreshActivation() }
-        waitFor { viewModel.showActivation.value == false }
+        waitFor { viewModel.showActivation.value == false && viewModel.isContentReady.value }
     }
 
     private fun ajouterCatalogue() {

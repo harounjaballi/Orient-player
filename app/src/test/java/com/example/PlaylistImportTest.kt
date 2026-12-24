@@ -19,6 +19,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -103,6 +105,13 @@ class PlaylistImportTest {
         assertEquals(listOf(1 to "Pilote", 2 to "Retour"), episodes.map { it.seasonNumber to it.title })
         assertEquals("$base/series/u/p/900.mp4", episodes[0].streamUrl)
         assertEquals(30, episodes[0].durationMinutes)
+    }
+
+    @Test
+    fun deuxSynchronisationsNImportentQuUneFois(): Unit = runBlocking {
+        db.orientDao().insertPlaylist(com.example.data.local.PlaylistConfigEntity(deviceMac = "", name = "Test", protocol = "XTREAM", serverUrl = base, username = "u", password = "p"))
+        val results = listOf(async { repository.refreshPlaylists(3_600_000) }, async { repository.refreshPlaylists(3_600_000) }).awaitAll()
+        assertEquals(listOf("« Test » : 3 chaînes, 1 films, 1 séries"), results.flatten())
     }
 
     @Test

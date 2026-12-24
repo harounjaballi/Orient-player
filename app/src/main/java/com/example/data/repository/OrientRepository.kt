@@ -45,6 +45,7 @@ class OrientRepository(
     val allSeries: Flow<List<SeriesEntity>> = dao.observeAllSeries()
 
     private val syncLock = Mutex()
+    private val guideLock = Mutex()
 
     private val _importingIds = MutableStateFlow<Set<Long>>(emptySet())
 
@@ -161,21 +162,35 @@ class OrientRepository(
             dao.insertPlaylist(playlist.copy(cloudId = cloudId.orEmpty()))
         }
         onCreated(id)
-        return refreshPlaylist(id, identity)
+        val result = refreshPlaylist(id, identity) ?: return ""
+        refreshGuide(listOf(result))
+        return result.message
     }
 
-    /** Met à jour les playlists dont le contenu date de plus de [maxAgeMillis]. */
-    suspend fun refreshPlaylists(maxAgeMillis: Long, identity: DeviceIdentity? = null): List<String> {
+    /**
+     * Met à jour les playlists dont le contenu date de plus de [maxAgeMillis]. [onCatalogsReady] est appelé dès que
+     * les chaînes, films et séries sont enregistrés : le guide TV, plus long, est chargé ensuite.
+     */
+    suspend fun refreshPlaylists(maxAgeMillis: Long, identity: DeviceIdentity? = null, onCatalogsReady: () -> Unit = {}): List<String> {
         val limit = System.currentTimeMillis() - maxAgeMillis
-        return dao.getAllPlaylists()
-            .filter { !it.isLocalFile && (it.lastUpdatedMillis == 0L || it.lastUpdatedMillis <= limit) }
-            .map { refreshPlaylist(it.id, identity) }
+        val results = dao.getAllPlaylists()
+            .filter { !it.isLocalFile && it.isOlderThan(limit) }
+            .mapNotNull { refreshPlaylist(it.id, identity, limit) }
+        onCatalogsReady()
+        refreshGuide(results)
+        return results.map { it.message }
     }
+
+    private fun PlaylistConfigEntity.isOlderThan(limit: Long) = lastUpdatedMillis == 0L || lastUpdatedMillis <= limit
+
+    private class RefreshResult(val playlistId: Long, val message: String, val epgUrl: String = "", val epgChannelIds: Set<String> = emptySet())
 
     /** Avec [identity], un lien M3U refusé par un serveur Xtream est converti en playlist Xtream. */
-    private suspend fun refreshPlaylist(id: Long, identity: DeviceIdentity? = null): String = whileImporting(id) {
+    private suspend fun refreshPlaylist(id: Long, identity: DeviceIdentity?, limit: Long = Long.MAX_VALUE): RefreshResult? = whileImporting(id) {
         syncLock.withLock {
-            val original = dao.getPlaylist(id) ?: return@withLock tr("Playlist supprimée")
+            val original = dao.getPlaylist(id) ?: return@withLock RefreshResult(id, tr("Playlist supprimée"))
+            // Une autre synchronisation vient de la télécharger pendant l'attente.
+            if (!original.isOlderThan(limit)) return@withLock null
             var playlist = original
             var result = IptvProtocolService.fetchCatalog(original.withStalkerMac())
             if (result.isFailure && identity != null) {
@@ -187,14 +202,17 @@ class OrientRepository(
             result.fold(
                 onSuccess = { catalog ->
                     saveCatalog(playlist, catalog)
-                    _importingIds.update { it - id }
-                    refreshXmltv(playlist.id, catalog)
-                    tr("« %1 » : %2 chaînes, %3 films, %4 séries", playlist.name, catalog.channels.size, catalog.movies.size, catalog.series.size)
+                    RefreshResult(
+                        id,
+                        tr("« %1 » : %2 chaînes, %3 films, %4 séries", playlist.name, catalog.channels.size, catalog.movies.size, catalog.series.size),
+                        catalog.epgUrl,
+                        catalog.guideChannelIds()
+                    )
                 },
                 onFailure = { error ->
                     val message = error.localizedMessage ?: tr("erreur inconnue")
                     dao.updatePlaylist(playlist.copy(lastError = message))
-                    tr("Échec de « %1 » : %2", playlist.name, message)
+                    RefreshResult(id, tr("Échec de « %1 » : %2", playlist.name, message))
                 }
             )
         }
@@ -240,11 +258,18 @@ class OrientRepository(
         )
     }
 
-    private suspend fun refreshXmltv(playlistId: Long, catalog: ParsedPlaylistData) {
-        val channelIds = catalog.channels.mapNotNullTo(HashSet()) { it.epgChannelId.lowercase().ifEmpty { null } }
-        if (!catalog.epgUrl.startsWith("http") || channelIds.isEmpty()) return
+    private fun ParsedPlaylistData.guideChannelIds(): Set<String> =
+        channels.mapNotNullTo(HashSet()) { it.epgChannelId.lowercase().ifEmpty { null } }
+
+    /** Hors de [syncLock] : un long guide TV ne doit bloquer ni le bouton Refresh ni une autre playlist. */
+    private suspend fun refreshGuide(results: List<RefreshResult>) {
+        results.forEach { refreshXmltv(it.playlistId, it.epgUrl, it.epgChannelIds) }
+    }
+
+    private suspend fun refreshXmltv(playlistId: Long, epgUrl: String, channelIds: Set<String>): Unit = guideLock.withLock {
+        if (!epgUrl.startsWith("http") || channelIds.isEmpty() || dao.getPlaylist(playlistId) == null) return@withLock
         var cleared = false
-        IptvProtocolService.fetchXmltv(catalog.epgUrl, playlistId, channelIds) { programs ->
+        IptvProtocolService.fetchXmltv(epgUrl, playlistId, channelIds) { programs ->
             runBlocking {
                 if (!cleared) dao.deleteEpgByPlaylist(playlistId)
                 cleared = true
@@ -273,7 +298,7 @@ class OrientRepository(
                 }
                 saveCatalog(playlist.copy(id = id), catalog)
                 onCreated(id)
-                refreshXmltv(id, catalog)
+                refreshXmltv(id, catalog.epgUrl, catalog.guideChannelIds())
                 tr("Import réussi : %1 chaînes, %2 films, %3 séries", catalog.channels.size, catalog.movies.size, catalog.series.size)
             } catch (e: Exception) {
                 dao.deletePlaylistWithContent(id)
