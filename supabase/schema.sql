@@ -190,9 +190,16 @@ begin
   return 'invalid';
 end $$;
 
+-- Double authentification : si le compte l'a activée, le mot de passe seul ne donne accès à rien.
+create or replace function public.op_mfa_ok() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(auth.jwt() ->> 'aal', '') = 'aal2'
+      or not exists (select 1 from auth.mfa_factors where user_id = auth.uid() and status = 'verified')
+$$;
+
 create or replace function public.op_is_admin() returns boolean
 language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.op_admins where user_id = auth.uid())
+  select public.op_mfa_ok() and exists (select 1 from public.op_admins where user_id = auth.uid())
 $$;
 
 -- ---------- App Android ----------
@@ -432,7 +439,7 @@ begin
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and (p.proname like 'op\_%' or p.proname like 'device\_%'
           or p.proname like 'client\_%' or p.proname like 'admin\_%')
-      and p.proname = any (array['op_hash','op_allow_new_device','op_status','op_playlists_json','op_device_json','op_save_playlist',
+      and p.proname = any (array['op_hash','op_mfa_ok','op_allow_new_device','op_status','op_playlists_json','op_device_json','op_save_playlist',
         'op_delete_playlist','op_device_ok','op_client_check','op_is_admin','device_sync','device_save_playlist',
         'device_delete_playlist','client_login','client_save_playlist','client_delete_playlist','admin_overview',
         'admin_set_subscription','admin_update_device','admin_delete_device','admin_set_trial_days',

@@ -55,6 +55,7 @@ declare a public.op_accounts;
 begin
   select * into a from public.op_accounts where id = auth.uid() and active;
   if not found then raise exception 'forbidden' using errcode = '42501'; end if;
+  if not public.op_mfa_ok() then raise exception 'mfa_required' using errcode = '42501'; end if;
   return a;
 end $$;
 
