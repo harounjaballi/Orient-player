@@ -197,6 +197,37 @@ $$;
 
 -- ---------- App Android ----------
 
+-- Nouveaux appareils de la dernière heure, pour limiter les robots. L'adresse IP n'est gardée que hachée, une heure.
+create table if not exists public.op_new_devices (
+  id bigint generated always as identity primary key,
+  ip_hash text,
+  created_at timestamptz not null default now()
+);
+create index if not exists op_new_devices_created_idx on public.op_new_devices (created_at);
+alter table public.op_new_devices enable row level security;
+revoke all on public.op_new_devices from anon, authenticated;
+
+-- Limites : 10 nouveaux appareils par heure et par adresse IP, 200 par heure au total.
+create or replace function public.op_allow_new_device() returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare
+  -- Ajoutée par Cloudflare : le visiteur ne peut pas la falsifier.
+  v_ip text := nullif(current_setting('request.headers', true), '')::json ->> 'cf-connecting-ip';
+  v_hash text;
+  v_total int;
+  v_same int;
+begin
+  -- Une box IPv6 dispose de milliards d'adresses : on compte par réseau /64.
+  if v_ip like '%:%' then v_ip := network(set_masklen(v_ip::inet, 64))::text; end if;
+  v_hash := public.op_hash(v_ip);
+  perform pg_advisory_xact_lock(hashtext('op_allow_new_device'));
+  delete from public.op_new_devices where created_at < now() - interval '1 hour';
+  select count(*), count(*) filter (where ip_hash = v_hash) into v_total, v_same from public.op_new_devices;
+  if v_total >= 200 or v_same >= 10 then return false; end if;
+  insert into public.op_new_devices (ip_hash) values (v_hash);
+  return true;
+end $$;
+
 create or replace function public.device_sync(
   p_mac text, p_secret text, p_code text, p_key text, p_model text, p_type text
 ) returns jsonb
@@ -209,6 +240,11 @@ begin
   if v_mac is null or v_mac !~ '^([0-9A-F]{2}:){5}[0-9A-F]{2}$' or length(coalesce(p_secret, '')) < 32
      or coalesce(p_key, '') !~ '^[0-9]{6}$' then
     return jsonb_build_object('ok', false, 'error', 'invalid_request');
+  end if;
+
+  -- Un appareil déjà enregistré n'est jamais limité. Le texte est affiché tel quel par l'application.
+  if not exists (select 1 from public.op_devices where mac = v_mac) and not public.op_allow_new_device() then
+    return jsonb_build_object('ok', false, 'error', 'trop de nouveaux appareils, réessayez dans une heure');
   end if;
 
   select trial_days into v_trial from public.op_settings where id = 1;
@@ -396,7 +432,7 @@ begin
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and (p.proname like 'op\_%' or p.proname like 'device\_%'
           or p.proname like 'client\_%' or p.proname like 'admin\_%')
-      and p.proname = any (array['op_hash','op_status','op_playlists_json','op_device_json','op_save_playlist',
+      and p.proname = any (array['op_hash','op_allow_new_device','op_status','op_playlists_json','op_device_json','op_save_playlist',
         'op_delete_playlist','op_device_ok','op_client_check','op_is_admin','device_sync','device_save_playlist',
         'device_delete_playlist','client_login','client_save_playlist','client_delete_playlist','admin_overview',
         'admin_set_subscription','admin_update_device','admin_delete_device','admin_set_trial_days',
