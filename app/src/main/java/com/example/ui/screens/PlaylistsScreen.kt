@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -182,10 +185,15 @@ private fun PlaylistCard(playlist: PlaylistConfigEntity, isActive: Boolean, isIm
     } else {
         tr("Pas encore importée")
     }
+    // La corbeille est dans la carte : à la télécommande, il faut indiquer le chemin pour y aller et en revenir.
+    val cardFocus = remember { FocusRequester() }
+    val deleteFocus = remember { FocusRequester() }
     Surface(
         color = OrientDeepNavy,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
+            .focusRequester(cardFocus)
+            .focusProperties { if (!isImporting) end = deleteFocus }
             .fillMaxWidth()
             .border(if (isActive) 2.dp else 1.dp, if (isActive) SelectedBorder else OrientBorderBlue, RoundedCornerShape(16.dp))
             .tvClickable(RoundedCornerShape(16.dp), onClick = onSelect)
@@ -226,7 +234,7 @@ private fun PlaylistCard(playlist: PlaylistConfigEntity, isActive: Boolean, isIm
                 Text(tr("Affichée"), style = MaterialTheme.typography.bodySmall, color = SelectedBorder)
                 Spacer(modifier = Modifier.width(8.dp))
             }
-            if (!isImporting) IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_playlist_${playlist.id}")) {
+            if (!isImporting) IconButton(onClick = onDelete, modifier = Modifier.focusRequester(deleteFocus).focusProperties { start = cardFocus }.testTag("delete_playlist_${playlist.id}")) {
                 Icon(Icons.Default.Delete, contentDescription = tr("Supprimer %1", playlist.name), tint = OrientCoralRed)
             }
         }

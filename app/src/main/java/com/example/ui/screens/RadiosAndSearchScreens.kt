@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.focus.focusProperties
+import com.example.ui.theme.usesRemote
 import com.example.core.i18n.tr
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -123,7 +125,9 @@ fun GlobalSearchScreen(
             },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChange("") }) {
+                    // Au doigt seulement : à la télécommande, cette croix bloquerait la descente vers les résultats.
+                    val remote = usesRemote()
+                    IconButton(onClick = { onSearchChange("") }, modifier = Modifier.focusProperties { canFocus = !remote }) {
                         Icon(Icons.Default.Clear, contentDescription = tr("Effacer"), tint = Color.White)
                     }
                 }
