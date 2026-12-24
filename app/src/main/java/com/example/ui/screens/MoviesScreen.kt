@@ -110,7 +110,7 @@ fun MoviesScreen(
             BackCommand { onSelectTab(OrientNavTab.HOME_HUB) }
             FavoriteCommand(current?.isFavorite == true) { current?.let(onToggleFavorite) }
         }
-    ) { showPromo ->
+    ) {
         Column(modifier = Modifier.weight(0.215f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CategoryPanel(
                 first = OrientCategory(ALL_MOVIES, movies.size),
@@ -121,7 +121,6 @@ fun MoviesScreen(
                 defaultIcon = Icons.Default.Theaters,
                 modifier = Modifier.weight(1f)
             )
-            if (showPromo) PromoCard()
         }
         if (posters.isEmpty()) {
             EmptyCatalog(movies.isNotEmpty(), isImporting, tr("Aucun film ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))

@@ -144,7 +144,7 @@ fun LiveTvScreen(
                 onFullscreen = { onSelectChannel(it, true) }
             )
         }
-    ) { showPromo ->
+    ) {
         Column(modifier = Modifier.weight(0.215f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CategoryPanel(
                 first = OrientCategory(ALL, channels.size),
@@ -154,7 +154,6 @@ fun LiveTvScreen(
                 onSelect = onSelectCategory,
                 modifier = Modifier.weight(1f)
             )
-            if (showPromo) PromoCard()
         }
 
         ChannelPanel(

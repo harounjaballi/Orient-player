@@ -68,7 +68,7 @@ fun FavoritesScreen(
             MenuCommand(onOpenMenu)
             BackCommand { onSelectTab(OrientNavTab.HOME_HUB) }
         }
-    ) { showPromo ->
+    ) {
         Column(modifier = Modifier.weight(0.215f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CategoryPanel(
                 first = null,
@@ -78,7 +78,6 @@ fun FavoritesScreen(
                 onSelect = onSelectSection,
                 modifier = Modifier.weight(1f)
             )
-            if (showPromo) PromoCard()
         }
         val area = Modifier.weight(0.785f)
         when (section) {

@@ -127,7 +127,7 @@ fun SeriesScreen(
             BackCommand { onSelectTab(OrientNavTab.HOME_HUB) }
             FavoriteCommand(current?.isFavorite == true) { current?.let(onToggleFavorite) }
         }
-    ) { showPromo ->
+    ) {
         Column(modifier = Modifier.weight(0.215f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CategoryPanel(
                 first = OrientCategory(ALL_SERIES, seriesList.size),
@@ -138,7 +138,6 @@ fun SeriesScreen(
                 defaultIcon = Icons.Default.VideoLibrary,
                 modifier = Modifier.weight(1f)
             )
-            if (showPromo) PromoCard()
         }
         if (posters.isEmpty()) {
             EmptyCatalog(seriesList.isNotEmpty(), isImporting, tr("Aucune série ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
