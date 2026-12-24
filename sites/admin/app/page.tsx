@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Accounts from './Accounts'
+import Capacity from './Capacity'
 import Devices from './Devices'
 import Login from './Login'
 import MfaCode from './MfaCode'
@@ -13,7 +14,7 @@ const ACTIONS: Record<string, string> = {
   NOUVEL_APPAREIL: 'Nouvel appareil', ABONNEMENT: 'Activation', PLAYLIST: 'Playlist enregistrée',
   PLAYLIST_SUPPRIMEE: 'Playlist supprimée', BLOCAGE: 'Blocage', DEBLOCAGE: 'Déblocage', SUPPRESSION: 'Appareil supprimé', NETTOYAGE: 'Nettoyage automatique',
 }
-type Tab = 'devices' | 'accounts' | 'points' | 'messages' | 'logs' | 'settings' | 'me'
+type Tab = 'devices' | 'accounts' | 'points' | 'messages' | 'logs' | 'capacity' | 'settings' | 'me'
 
 export default function Page() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined)
@@ -75,6 +76,7 @@ function Dashboard() {
     ['points', 'Points', true],
     ['messages', `Messages${admin?.messages.length ? ` (${admin.messages.length})` : ''}`, role === 'SUPER'],
     ['logs', 'Historique', role === 'SUPER'],
+    ['capacity', 'Capacité', role === 'SUPER'],
     ['settings', 'Réglages', role === 'SUPER'],
     ['me', 'Mon compte', true],
   ]
@@ -103,6 +105,7 @@ function Dashboard() {
       {data && tab === 'devices' && <Devices panel={data} busy={busy} act={act} />}
       {data && tab === 'accounts' && <Accounts panel={data} busy={busy} act={act} />}
       {data && tab === 'points' && <Points panel={data} />}
+      {admin && tab === 'capacity' && <Capacity busy={busy} act={act} />}
       {data && tab === 'me' && <MyAccount me={data.me} busy={busy} act={act} />}
 
       {admin && tab === 'messages' && (admin.messages.length === 0

@@ -364,6 +364,35 @@ begin
                  from (select * from public.op_messages order by id desc limit 200) m));
 end $$;
 
+-- Offre Supabase choisie dans le panneau : la base ne peut pas la lire elle-même.
+alter table public.op_settings add column if not exists server_plan text not null default 'FREE';
+
+-- Utilisation du serveur, pour la page Capacité du super admin.
+create or replace function public.admin_capacity() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.op_is_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'plan', (select server_plan from public.op_settings where id = 1),
+    'db_bytes', pg_database_size(current_database()),
+    'accounts', (select count(*) from auth.users),
+    'playlists', (select count(*) from public.op_playlists),
+    'devices', (select count(*) from public.op_devices),
+    'devices_month', (select count(*) from public.op_devices where last_seen_at > now() - interval '30 days'),
+    'devices_week_new', (select count(*) from public.op_devices where created_at > now() - interval '7 days'),
+    -- L'application contacte le serveur toutes les 15 minutes quand elle est ouverte.
+    'devices_online', (select count(*) from public.op_devices where last_seen_at > now() - interval '16 minutes'));
+end $$;
+
+create or replace function public.admin_set_server_plan(p_plan text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.op_is_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  if p_plan is null or p_plan not in ('FREE', 'PRO') then return jsonb_build_object('ok', false, 'error', 'invalid_plan'); end if;
+  update public.op_settings set server_plan = p_plan where id = 1;
+  return jsonb_build_object('ok', true);
+end $$;
+
 create or replace function public.admin_delete_message(p_id bigint) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -443,7 +472,7 @@ begin
         'op_delete_playlist','op_device_ok','op_client_check','op_is_admin','device_sync','device_save_playlist',
         'device_delete_playlist','client_login','client_save_playlist','client_delete_playlist','admin_overview',
         'admin_set_subscription','admin_update_device','admin_delete_device','admin_set_trial_days',
-        'client_contact','admin_delete_message'])
+        'client_contact','admin_delete_message','admin_capacity','admin_set_server_plan'])
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.name like 'device\_%' or f.name like 'client\_%' then
