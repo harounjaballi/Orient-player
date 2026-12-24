@@ -1,5 +1,12 @@
 package com.example.ui.player
 
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import com.example.ui.theme.usesRemote
 import com.example.ui.theme.PromoEnd
 import androidx.media3.common.TrackSelectionOverride
 import com.example.core.i18n.tr
@@ -13,7 +20,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -269,67 +275,92 @@ fun OrientFullscreenVideoPlayer(
         }
     }
 
+    // Télécommande : la vidéo reçoit les touches ; HAUT, ou les flèches en direct, mène aux boutons.
+    val remote = usesRemote()
+    val videoFocus = remember { FocusRequester() }
+    val buttonsFocus = remember { FocusRequester() }
+    var videoFocused by remember { mutableStateOf(false) }
+    var anyFocus by remember { mutableStateOf(false) }
+    var openButtons by remember { mutableIntStateOf(0) }
+    var keyCount by remember { mutableIntStateOf(0) }
+
     // Auto-hide controls after 5 seconds when playing
-    LaunchedEffect(showControls, isPlaying) {
+    LaunchedEffect(showControls, isPlaying, keyCount) {
         if (showControls && isPlaying && errorMessage == null) {
             delay(5500L)
             showControls = false
         }
     }
 
+    // Si le bouton sélectionné disparaît, la vidéo reprend les touches.
+    LaunchedEffect(remote, anyFocus) {
+        while (remote && !anyFocus) {
+            runCatching { videoFocus.requestFocus() }
+            delay(60)
+        }
+    }
+    LaunchedEffect(showControls) { if (!showControls && remote) runCatching { videoFocus.requestFocus() } }
+    LaunchedEffect(openButtons) {
+        if (openButtons > 0) repeat(10) {
+            withFrameNanos { }
+            if (runCatching { buttonsFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+    }
+
+    fun reconnect() {
+        errorMessage = null
+        autoReconnectCount = 0
+        isBuffering = true
+        if (item.isLiveChannel) player.reconnectToLive() else player.prepare()
+        player.play()
+    }
+
     BackHandler {
-        onClose(player.currentPosition.coerceAtLeast(0L), player.duration.coerceAtLeast(0L))
+        if (remote && anyFocus && !videoFocused) videoFocus.requestFocus()
+        else onClose(player.currentPosition.coerceAtLeast(0L), player.duration.coerceAtLeast(0L))
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .focusable()
+            .onFocusChanged { anyFocus = it.hasFocus }
             .onKeyEvent { event ->
-                if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    showControls = true
-                    when (event.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                            if (player.isPlaying) player.pause() else player.play()
-                            true
-                        }
-                        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_DPAD_UP -> {
-                            if (item.isLiveChannel) {
-                                onZapChannel(-1)
-                                true
-                            } else false
-                        }
-                        KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (item.isLiveChannel) {
-                                onZapChannel(1)
-                                true
-                            } else false
-                        }
-                        KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (!item.isLiveChannel) {
-                                player.seekBack()
-                                true
-                            } else false
-                        }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (!item.isLiveChannel) {
-                                player.seekForward()
-                                true
-                            } else false
-                        }
-                        else -> false
+                if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
+                val code = event.nativeKeyEvent.keyCode
+                if (code == KeyEvent.KEYCODE_BACK) return@onKeyEvent false
+                showControls = true
+                keyCount++
+                when (code) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (player.isPlaying) player.pause() else player.play()
+                        return@onKeyEvent true
                     }
-                } else {
-                    false
+                    KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> if (item.isLiveChannel) {
+                        onZapChannel(if (code == KeyEvent.KEYCODE_CHANNEL_UP) -1 else 1)
+                        return@onKeyEvent true
+                    }
                 }
+                // Un bouton est sélectionné : les flèches servent à passer de l'un à l'autre.
+                if (!videoFocused) return@onKeyEvent false
+                when (code) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
+                        errorMessage != null && !isBuffering -> reconnect()
+                        player.isPlaying -> player.pause()
+                        else -> player.play()
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> if (item.isLiveChannel) onZapChannel(-1) else openButtons++
+                    KeyEvent.KEYCODE_DPAD_DOWN -> if (item.isLiveChannel) onZapChannel(1) else openButtons++
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (item.isLiveChannel) openButtons++ else player.seekBack()
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (item.isLiveChannel) openButtons++ else player.seekForward()
+                    else -> return@onKeyEvent false
+                }
+                true
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                showControls = !showControls
-            }
+            .focusRequester(videoFocus)
+            .onFocusChanged { videoFocused = it.isFocused }
+            .focusable()
+            .pointerInput(Unit) { detectTapGestures { showControls = !showControls } }
             .testTag("fullscreen_video_player")
     ) {
         VideoSurface(player, resizeMode, keepScreenOn = isPlaying || isBuffering, Modifier.fillMaxSize())
@@ -382,13 +413,7 @@ fun OrientFullscreenVideoPlayer(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
-                        onClick = {
-                            errorMessage = null
-                            autoReconnectCount = 0
-                            isBuffering = true
-                            if (item.isLiveChannel) player.reconnectToLive() else player.prepare()
-                            player.play()
-                        },
+                        onClick = { reconnect() },
                         colors = ButtonDefaults.buttonColors(containerColor = OrientElectricBlue),
                         modifier = Modifier.testTag("player_reconnect_button")
                     ) {
@@ -484,7 +509,7 @@ fun OrientFullscreenVideoPlayer(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { showAudioDialog = true },
-                            modifier = Modifier.testTag("player_audio_button")
+                            modifier = Modifier.focusRequester(buttonsFocus).testTag("player_audio_button")
                         ) {
                             Icon(Icons.Default.Audiotrack, contentDescription = "Audio", tint = OrientTurquoise, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))

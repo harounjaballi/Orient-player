@@ -57,7 +57,7 @@ internal fun PlaybackException.needsVlc(): Boolean =
 internal fun VideoSurface(player: Player, resizeMode: Int, keepScreenOn: Boolean, modifier: Modifier = Modifier) = key(player) {
     if (player is VlcPlayer) {
         AndroidView(
-            factory = { context -> VLCVideoLayout(context).also { player.attach(it) } },
+            factory = { context -> VLCVideoLayout(context).apply { ignoreRemote() }.also { player.attach(it) } },
             update = { view ->
                 player.setResizeMode(resizeMode)
                 view.keepScreenOn = keepScreenOn
@@ -69,6 +69,7 @@ internal fun VideoSurface(player: Player, resizeMode: Int, keepScreenOn: Boolean
             factory = { context ->
                 PlayerView(context).apply {
                     useController = false
+                    ignoreRemote()
                     layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 }
             },
@@ -80,4 +81,10 @@ internal fun VideoSurface(player: Player, resizeMode: Int, keepScreenOn: Boolean
             modifier = modifier
         )
     }
+}
+
+/** L'image ne doit jamais prendre la sélection de la télécommande : les flèches s'y perdraient. */
+private fun ViewGroup.ignoreRemote() {
+    isFocusable = false
+    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
 }

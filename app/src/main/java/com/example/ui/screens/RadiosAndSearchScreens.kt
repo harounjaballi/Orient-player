@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.focus.focusProperties
+import com.example.ui.theme.usesRemote
 import com.example.core.i18n.tr
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -115,7 +117,7 @@ fun GlobalSearchScreen(
             .padding(horizontal = 20.dp, vertical = 10.dp)
             .testTag("global_search_screen")
     ) {
-        OutlinedTextField(
+        TvEditable(RoundedCornerShape(14.dp)) { field -> OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
             leadingIcon = {
@@ -123,7 +125,9 @@ fun GlobalSearchScreen(
             },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChange("") }) {
+                    // Au doigt seulement : à la télécommande, cette croix bloquerait la descente vers les résultats.
+                    val remote = usesRemote()
+                    IconButton(onClick = { onSearchChange("") }, modifier = Modifier.focusProperties { canFocus = !remote }) {
                         Icon(Icons.Default.Clear, contentDescription = tr("Effacer"), tint = Color.White)
                     }
                 }
@@ -139,10 +143,10 @@ fun GlobalSearchScreen(
                 unfocusedContainerColor = OrientDeepNavy
             ),
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
+            modifier = field
                 .fillMaxWidth()
                 .testTag("search_screen_input")
-        )
+        ) }
 
         Spacer(modifier = Modifier.height(12.dp))
 
