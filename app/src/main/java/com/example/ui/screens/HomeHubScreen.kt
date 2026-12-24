@@ -463,7 +463,7 @@ fun HomeHubScreen(
                 }
             }
 
-            // 4. "Recommandé pour vous" SECTION + Electric Blue/Turquoise Pill "Voir tout >"
+            // 4. "Les plus regardés" SECTION (nouveautés tant que rien n'a été regardé) + Electric Blue/Turquoise Pill "Voir tout >"
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
@@ -482,7 +482,7 @@ fun HomeHubScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = tr("Recommandé pour vous"),
+                            text = if (recommendedItems.any { it.views == 0 }) tr("Nouveautés") else tr("Les plus regardés"),
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -554,8 +554,16 @@ fun HomeHubScreen(
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable { onPlayRecommended(item) }
-                                .testTag("rec_poster_${item.id}")
+                                .testTag("rec_poster_${item.id}"),
+                            contentAlignment = Alignment.Center
                         ) {
+                            if (item.posterUrl.isEmpty()) Text(
+                                text = item.title,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                maxLines = 4,
+                                modifier = Modifier.padding(8.dp)
+                            )
                             AsyncImage(
                                 model = item.posterUrl,
                                 contentDescription = "${item.title} (${item.categoryBadge})",

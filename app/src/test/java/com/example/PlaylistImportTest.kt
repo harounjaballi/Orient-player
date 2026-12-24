@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.util.Base64
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -109,7 +110,9 @@ class PlaylistImportTest {
         addXtream()
         val before = repository.allChannels.first()
         repository.toggleChannelFavorite(before[0])
+        repository.updateMovieProgress(repository.allMovies.first().single().id, 60_000, 120_000, newView = true)
         repository.updateMovieProgress(repository.allMovies.first().single().id, 60_000, 120_000)
+        repository.addSeriesView(repository.allSeries.first().single().id)
         repository.loadEpisodes(repository.allSeries.first().single())
 
         liveStreams = """[{"num":1,"name":"Sport 1 HD","stream_id":10,"category_id":"1"},{"num":2,"name":"Nouvelle","stream_id":99,"category_id":"1"}]"""
@@ -120,7 +123,37 @@ class PlaylistImportTest {
         assertEquals(before[0].id, after[0].id)
         assertEquals(listOf(true, false), after.map { it.isFavorite })
         assertEquals(60_000L, repository.allMovies.first().single().resumePositionMs)
+        assertEquals(1, repository.allMovies.first().single().watchCount)
+        assertEquals(1, repository.allSeries.first().single().watchCount)
         assertEquals(2, repository.getEpisodes(repository.allSeries.first().single().id).size)
+    }
+
+    /** La mise à jour de l'application ne doit effacer ni playlist, ni favori, ni reprise. */
+    @Test
+    fun laBaseDeLAncienneVersionEstConservee(): Unit = runBlocking {
+        addXtream()
+        val movie = repository.allMovies.first().single().copy(isFavorite = true, resumePositionMs = 5, lastWatchedMillis = 9)
+        val playlist = repository.allPlaylists.first().single()
+        fun open() = Room.databaseBuilder(context, OrientDatabase::class.java, "ancienne.db").addMigrations(OrientDatabase.MIGRATION_2_3).build()
+        open().apply { orientDao().insertPlaylist(playlist); orientDao().insertMovies(listOf(movie, movie.copy(id = 77, lastWatchedMillis = 0))); close() }
+        SQLiteDatabase.openDatabase(context.getDatabasePath("ancienne.db").path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            for (table in listOf("vod_movies", "series")) {
+                val sql = it.rawQuery("SELECT sql FROM sqlite_master WHERE name = '$table'", null).use { row -> row.moveToFirst(); row.getString(0) }
+                val old = sql.replace(Regex(", `watchCount` INTEGER NOT NULL DEFAULT 0"), "")
+                assertFalse("watchCount" in old)
+                it.execSQL("ALTER TABLE $table RENAME TO copie")
+                it.execSQL(old)
+                val columns = it.rawQuery("SELECT * FROM $table", null).use { row -> row.columnNames.joinToString { name -> "`$name`" } }
+                it.execSQL("INSERT INTO $table ($columns) SELECT $columns FROM copie")
+                it.execSQL("DROP TABLE copie")
+            }
+            it.execSQL("DROP TABLE room_master_table")
+            it.version = 2
+        }
+        val migrated = open()
+        assertEquals(listOf(movie.copy(watchCount = 1), movie.copy(id = 77, lastWatchedMillis = 0)).sortedBy { it.id }, migrated.orientDao().observeAllMovies().first())
+        assertEquals(playlist, migrated.orientDao().observeAllPlaylists().first().single())
+        migrated.close()
     }
 
     @Test

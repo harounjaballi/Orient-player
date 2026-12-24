@@ -328,8 +328,10 @@ class OrientRepository(
 
     suspend fun toggleMovieFavorite(movie: VodMovieEntity) = dao.setMovieFavorite(movie.id, !movie.isFavorite)
 
-    suspend fun updateMovieProgress(movieId: Long, positionMs: Long, durationMs: Long) =
-        dao.updateMovieProgress(movieId, positionMs, durationMs, System.currentTimeMillis())
+    suspend fun updateMovieProgress(movieId: Long, positionMs: Long, durationMs: Long, newView: Boolean = false) =
+        dao.updateMovieProgress(movieId, positionMs, durationMs, System.currentTimeMillis(), if (newView) 1 else 0)
+
+    suspend fun addSeriesView(seriesId: Long) = dao.addSeriesView(seriesId, System.currentTimeMillis())
 
     suspend fun toggleSeriesFavorite(series: SeriesEntity) = dao.setSeriesFavorite(series.id, !series.isFavorite)
 

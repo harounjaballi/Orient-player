@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -110,7 +111,8 @@ data class VodMovieEntity(
     val resumePositionMs: Long = 0L,
     val totalDurationMs: Long = 0L,
     val lastWatchedMillis: Long = 0L,
-    val isAdult: Boolean = false
+    val isAdult: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val watchCount: Int = 0
 )
 
 @Entity(tableName = "series")
@@ -130,7 +132,8 @@ data class SeriesEntity(
     val lastWatchedEpisodeId: Long = 0L,
     val lastWatchedMillis: Long = 0L,
     val remoteId: String = "", // series_id Xtream
-    val isAdult: Boolean = false
+    val isAdult: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val watchCount: Int = 0
 )
 
 @Entity(tableName = "episodes", indices = [Index("seriesId")])
