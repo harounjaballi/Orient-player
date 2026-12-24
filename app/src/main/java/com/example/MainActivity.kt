@@ -1,5 +1,9 @@
 package com.example
 
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import com.example.core.i18n.AppText
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,7 +24,10 @@ class MainActivity : ComponentActivity() {
             val themeStyle by orientViewModel.themeStyle.collectAsStateWithLifecycle()
 
             OrientPlayerTheme(themeStyle = themeStyle) {
-                OrientMainScreen(viewModel = orientViewModel)
+                val direction = if (AppText.language == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    OrientMainScreen(viewModel = orientViewModel)
+                }
             }
         }
     }

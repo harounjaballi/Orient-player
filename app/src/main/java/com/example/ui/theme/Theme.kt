@@ -20,6 +20,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,73 +30,42 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-enum class OrientThemeStyle(val label: String) {
-    MIDNIGHT_BLUE("Bleu Nuit & Noir Haute-Contraste (Défaut)"),
-    AMOLED_BLACK("Noir Absolu AMOLED & Turquoise"),
-    CYBER_TURQUOISE("Océan Électrique & Cyan")
+enum class OrientThemeStyle(val label: String, val palette: OrientPalette) {
+    MIDNIGHT_BLUE("Bleu Nuit & Noir Haute-Contraste (Défaut)", OrientPalette.Midnight),
+    AMOLED_BLACK("Noir Absolu AMOLED & Turquoise", OrientPalette.Amoled),
+    CYBER_TURQUOISE("Océan Électrique & Cyan", OrientPalette.Ocean)
 }
 
 object OrientGradients {
-    val PrimaryButtonBrush: Brush = Brush.horizontalGradient(
-        colors = listOf(OrientElectricBlue, OrientTurquoise)
-    )
-
-    val ActiveNavigationBrush: Brush = Brush.linearGradient(
-        colors = listOf(OrientElectricBlue, Color(0xFF00A8FF), OrientTurquoise)
-    )
-
-    val ActiveBorderBrush: Brush = Brush.linearGradient(
-        colors = listOf(OrientTurquoise, OrientElectricBlueLight, OrientTurquoiseGlow)
-    )
-
-    val BackgroundVerticalBrush: Brush = Brush.verticalGradient(
-        colors = listOf(OrientMidnightDark, OrientDeepNavy, OrientMidnightDark)
-    )
-
-    val CardActiveSurfaceBrush: Brush = Brush.horizontalGradient(
-        colors = listOf(OrientCardNavy, Color(0xFF0B2948))
-    )
+    val PrimaryButtonBrush: Brush get() = OrientColors.palette.primaryButtonBrush
+    val ActiveNavigationBrush: Brush get() = OrientColors.palette.activeNavigationBrush
+    val ActiveBorderBrush: Brush get() = OrientColors.palette.activeBorderBrush
+    val BackgroundVerticalBrush: Brush get() = OrientColors.palette.backgroundBrush
+    val CardActiveSurfaceBrush: Brush get() = OrientColors.palette.cardActiveBrush
 }
 
-private val MidnightBlueHighContrastScheme = darkColorScheme(
-    primary = OrientElectricBlue,
+private fun colorSchemeOf(palette: OrientPalette) = darkColorScheme(
+    primary = palette.electricBlue,
     onPrimary = Color.White,
-    primaryContainer = OrientCardNavy,
-    onPrimaryContainer = OrientTurquoise,
-    secondary = OrientTurquoise,
-    onSecondary = OrientMidnightDark,
-    secondaryContainer = Color(0xFF00364D),
-    onSecondaryContainer = OrientTurquoiseGlow,
+    primaryContainer = palette.cardNavy,
+    onPrimaryContainer = palette.turquoise,
+    secondary = palette.turquoise,
+    onSecondary = palette.midnightDark,
+    secondaryContainer = palette.selectedEnd,
+    onSecondaryContainer = palette.turquoiseGlow,
     tertiary = OrientGold,
-    onTertiary = OrientMidnightDark,
-    background = OrientMidnightDark,
+    onTertiary = palette.midnightDark,
+    background = palette.midnightDark,
     onBackground = OrientTextPrimary,
-    surface = OrientDeepNavy,
+    surface = palette.deepNavy,
     onSurface = OrientTextPrimary,
-    surfaceVariant = OrientSurfaceNavy,
-    onSurfaceVariant = OrientTextSecondary,
-    outline = OrientBorderBlue,
-    outlineVariant = OrientElectricBlueLight,
+    surfaceVariant = palette.surfaceNavy,
+    onSurfaceVariant = palette.textSecondary,
+    surfaceContainerHigh = palette.surfaceNavy,
+    outline = palette.borderBlue,
+    outlineVariant = palette.electricBlueLight,
     error = OrientCoralRed,
     onError = Color.White
-)
-
-private val AmoledHighContrastScheme = MidnightBlueHighContrastScheme.copy(
-    background = AmoledBackground,
-    surface = AmoledSurface,
-    surfaceVariant = Color(0xFF0B1528),
-    primary = OrientTurquoise,
-    onPrimary = AmoledBackground,
-    secondary = OrientElectricBlue
-)
-
-private val CyberTurquoiseHighContrastScheme = MidnightBlueHighContrastScheme.copy(
-    primary = OrientTurquoise,
-    onPrimary = OrientMidnightDark,
-    secondary = OrientElectricBlueLight,
-    background = CyberBackground,
-    surface = CyberSurface,
-    surfaceVariant = Color(0xFF0D2B42)
 )
 
 val OrientShapes = Shapes(
@@ -111,11 +81,7 @@ fun OrientPlayerTheme(
     themeStyle: OrientThemeStyle = OrientThemeStyle.MIDNIGHT_BLUE,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when (themeStyle) {
-        OrientThemeStyle.MIDNIGHT_BLUE -> MidnightBlueHighContrastScheme
-        OrientThemeStyle.AMOLED_BLACK -> AmoledHighContrastScheme
-        OrientThemeStyle.CYBER_TURQUOISE -> CyberTurquoiseHighContrastScheme
-    }
+    val colorScheme = remember(themeStyle) { colorSchemeOf(themeStyle.palette) }
 
     MaterialTheme(
         colorScheme = colorScheme,

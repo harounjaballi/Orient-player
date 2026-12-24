@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.core.i18n.tr
 import android.content.Context
 import android.net.Uri
 import com.example.core.security.DeviceIdentity
@@ -58,7 +59,7 @@ class OrientRepository(
 
     // --- SERVEUR : ABONNEMENT ET PLAYLISTS ---
 
-    /** Demande au serveur le statut de l'appareil, puis aligne les playlists. Renvoie un message d'état. */
+    /** Demande au serveur le statut de l'appareil, puis aligne les playlists. Renvoie un état en français, à afficher avec tr(). */
     suspend fun syncWithServer(identity: DeviceIdentity): String = syncLock.withLock {
         if (!SupabaseService.isConfigured()) {
             // Version compilée sans serveur : pas de gestion d'abonnement possible.
@@ -143,11 +144,12 @@ class OrientRepository(
         serverUrl: String,
         username: String,
         password: String,
-        stalkerMac: String
+        stalkerMac: String,
+        onCreated: (Long) -> Unit = {}
     ): String {
         val playlist = PlaylistConfigEntity(
             deviceMac = identity.virtualMac,
-            name = name.trim().ifEmpty { "Playlist ${protocol.label}" },
+            name = name.trim().ifEmpty { tr("Playlist %1", protocol.label) },
             protocol = protocol.name,
             serverUrl = IptvProtocolService.normalizeUrl(serverUrl),
             username = username.trim(),
@@ -158,6 +160,7 @@ class OrientRepository(
             val cloudId = if (SupabaseService.isConfigured()) SupabaseService.savePlaylist(identity, playlist) else null
             dao.insertPlaylist(playlist.copy(cloudId = cloudId.orEmpty()))
         }
+        onCreated(id)
         return refreshPlaylist(id, identity)
     }
 
@@ -172,7 +175,7 @@ class OrientRepository(
     /** Avec [identity], un lien M3U refusé par un serveur Xtream est converti en playlist Xtream. */
     private suspend fun refreshPlaylist(id: Long, identity: DeviceIdentity? = null): String = whileImporting(id) {
         syncLock.withLock {
-            val original = dao.getPlaylist(id) ?: return@withLock "Playlist supprimée"
+            val original = dao.getPlaylist(id) ?: return@withLock tr("Playlist supprimée")
             var playlist = original
             var result = IptvProtocolService.fetchCatalog(original.withStalkerMac())
             if (result.isFailure && identity != null) {
@@ -186,12 +189,12 @@ class OrientRepository(
                     saveCatalog(playlist, catalog)
                     _importingIds.update { it - id }
                     refreshXmltv(playlist.id, catalog)
-                    "« ${playlist.name} » : ${catalog.channels.size} chaînes, ${catalog.movies.size} films, ${catalog.series.size} séries"
+                    tr("« %1 » : %2 chaînes, %3 films, %4 séries", playlist.name, catalog.channels.size, catalog.movies.size, catalog.series.size)
                 },
                 onFailure = { error ->
-                    val message = error.localizedMessage ?: "erreur inconnue"
+                    val message = error.localizedMessage ?: tr("erreur inconnue")
                     dao.updatePlaylist(playlist.copy(lastError = message))
-                    "Échec de « ${playlist.name} » : $message"
+                    tr("Échec de « %1 » : %2", playlist.name, message)
                 }
             )
         }
@@ -250,13 +253,13 @@ class OrientRepository(
         }
     }
 
-    suspend fun importLocalM3u(identity: DeviceIdentity, uri: Uri, name: String): String = withContext(Dispatchers.IO) {
+    suspend fun importLocalM3u(identity: DeviceIdentity, uri: Uri, name: String, onCreated: (Long) -> Unit = {}): String = withContext(Dispatchers.IO) {
         try {
             val input = context.contentResolver.openInputStream(uri)
-                ?: return@withContext "Impossible de lire le fichier sélectionné"
+                ?: return@withContext tr("Impossible de lire le fichier sélectionné")
             val playlist = PlaylistConfigEntity(
                 deviceMac = identity.virtualMac,
-                name = name.trim().ifEmpty { "Fichier M3U" },
+                name = name.trim().ifEmpty { tr("Fichier M3U") },
                 protocol = PlaylistProtocol.M3U.name,
                 serverUrl = LOCAL_FILE_PREFIX + (uri.lastPathSegment ?: "playlist.m3u")
             )
@@ -266,17 +269,18 @@ class OrientRepository(
                     input.bufferedReader().use { IptvProtocolService.parseM3uContent(it.lineSequence(), id) }
                 }
                 if (catalog.channels.isEmpty() && catalog.movies.isEmpty() && catalog.series.isEmpty()) {
-                    throw Exception("aucune chaîne trouvée dans ce fichier")
+                    throw Exception(tr("aucune chaîne trouvée dans ce fichier"))
                 }
                 saveCatalog(playlist.copy(id = id), catalog)
+                onCreated(id)
                 refreshXmltv(id, catalog)
-                "Import réussi : ${catalog.channels.size} chaînes, ${catalog.movies.size} films, ${catalog.series.size} séries"
+                tr("Import réussi : %1 chaînes, %2 films, %3 séries", catalog.channels.size, catalog.movies.size, catalog.series.size)
             } catch (e: Exception) {
                 dao.deletePlaylistWithContent(id)
                 throw e
             }
         } catch (e: Exception) {
-            "Échec de l'import : ${e.localizedMessage ?: "format non reconnu"}"
+            tr("Échec de l'import : %1", e.localizedMessage ?: tr("format non reconnu"))
         }
     }
 
@@ -294,13 +298,13 @@ class OrientRepository(
     /** Renvoie un message d'erreur, ou null si les épisodes sont disponibles. */
     suspend fun loadEpisodes(series: SeriesEntity): String? {
         if (series.remoteId.isEmpty()) return null
-        val playlist = dao.getPlaylist(series.playlistId) ?: return "Playlist introuvable"
+        val playlist = dao.getPlaylist(series.playlistId) ?: return tr("Playlist introuvable")
         return IptvProtocolService.fetchXtreamEpisodes(playlist, series).fold(
             onSuccess = { episodes ->
                 if (episodes.isNotEmpty()) dao.replaceEpisodes(series.id, episodes)
-                if (episodes.isEmpty()) "Aucun épisode disponible pour cette série" else null
+                if (episodes.isEmpty()) tr("Aucun épisode disponible pour cette série") else null
             },
-            onFailure = { "Épisodes indisponibles : ${it.localizedMessage}" }
+            onFailure = { tr("Épisodes indisponibles : %1", it.localizedMessage) }
         )
     }
 
@@ -312,7 +316,7 @@ class OrientRepository(
     }
 
     suspend fun loadCatchUp(channel: LiveChannelEntity): Result<List<CatchUpProgram>> {
-        val playlist = dao.getPlaylist(channel.playlistId) ?: return Result.failure(Exception("Playlist introuvable"))
+        val playlist = dao.getPlaylist(channel.playlistId) ?: return Result.failure(Exception(tr("Playlist introuvable")))
         return IptvProtocolService.fetchXtreamCatchUp(playlist, channel)
     }
 

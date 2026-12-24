@@ -41,9 +41,14 @@ jobs:
               -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep 'SHA256:'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
       # Les tests tournent sans serveur, pour ne jamais créer d'appareils fictifs dans la base en ligne.
       - name: Tester
-        run: gradle --no-configuration-cache :app:testDebugUnitTest
+        # Second essai : le téléchargement d'Android pour les tests échoue parfois.
+        run: gradle --no-configuration-cache :app:testDebugUnitTest || { sleep 20; gradle --no-configuration-cache :app:testDebugUnitTest; }
       - name: Compiler l'APK relié au serveur
         run: |
           printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\nCLIENT_SITE_URL=%s\n' \

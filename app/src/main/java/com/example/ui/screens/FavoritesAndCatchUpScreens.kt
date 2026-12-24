@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.core.i18n.tr
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -103,8 +104,8 @@ fun CatchUpScreen(
             }
         }
         val info = when {
-            replayChannels.isEmpty() -> "Aucune de vos chaînes ne propose de replay."
-            selectedChannel == null -> "Choisissez une chaîne pour voir ses émissions en replay."
+            replayChannels.isEmpty() -> tr("Aucune de vos chaînes ne propose de replay.")
+            selectedChannel == null -> tr("Choisissez une chaîne pour voir ses émissions en replay.")
             else -> message
         }
         if (info.isNotEmpty()) {
@@ -123,7 +124,7 @@ fun CatchUpScreen(
                 FilterChip(
                     selected = selectedDay == day,
                     onClick = { selectedDay = day },
-                    label = { Text(day, style = MaterialTheme.typography.labelLarge) },
+                    label = { Text(tr(day), style = MaterialTheme.typography.labelLarge) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = OrientElectricBlue,
                         selectedLabelColor = Color.White,
@@ -211,7 +212,7 @@ fun CatchUpScreen(
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Replay")
+                            Text(tr("Replay"))
                         }
                     }
                 }

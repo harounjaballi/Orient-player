@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.core.i18n.tr
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -96,15 +97,15 @@ fun ActivationMacDialog(
     }
 
     val dateFormatter = remember { SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE) }
-    val statusLabel = DeviceStatus.entries.find { it.name == deviceStatus }?.label ?: deviceStatus
-    val planLabel = SubscriptionPlan.entries.find { it.name == deviceRecord?.subscriptionPlan }?.label
+    val statusLabel = DeviceStatus.entries.find { it.name == deviceStatus }?.let { tr(it.label) } ?: deviceStatus
+    val planLabel = SubscriptionPlan.entries.find { it.name == deviceRecord?.subscriptionPlan }?.let { tr(it.label) }
     val statusLine = buildString {
-        append("Statut : $statusLabel")
+        append(tr("Statut : %1", statusLabel))
         if (planLabel != null) append(" • $planLabel")
         if (deviceRecord != null && deviceRecord.expirationDateMillis > 0L &&
             deviceRecord.subscriptionPlan != SubscriptionPlan.PERMANENT.name
         ) {
-            append(" (expire le ${dateFormatter.format(Date(deviceRecord.expirationDateMillis))})")
+            append(tr(" (expire le %1)", dateFormatter.format(Date(deviceRecord.expirationDateMillis))))
         }
     }
 
@@ -155,12 +156,12 @@ fun ActivationMacDialog(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "IDENTIFICATION & ACTIVATION MAC",
+                                text = tr("IDENTIFICATION & ACTIVATION MAC"),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = Color.White
                             )
                             Text(
-                                text = "Système sécurisé d'association d'appareil ORIENT PLAYER",
+                                text = tr("Système sécurisé d'association d'appareil ORIENT PLAYER"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = OrientTurquoise
                             )
@@ -171,7 +172,7 @@ fun ActivationMacDialog(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("close_mac_dialog_button")
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Fermer", tint = Color.White)
+                        Icon(Icons.Default.Close, contentDescription = tr("Fermer"), tint = Color.White)
                     }
                 }
 
@@ -205,7 +206,7 @@ fun ActivationMacDialog(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "SCANNER POUR ACTIVER",
+                                text = tr("SCANNER POUR ACTIVER"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = OrientTurquoise,
                                 fontWeight = FontWeight.Bold
@@ -235,7 +236,7 @@ fun ActivationMacDialog(
                             ) {
                                 Column {
                                     Text(
-                                        text = "ADRESSE MAC VIRTUELLE STABLE",
+                                        text = tr("ADRESSE MAC VIRTUELLE STABLE"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = OrientTextSecondary
                                     )
@@ -250,13 +251,13 @@ fun ActivationMacDialog(
                                 IconButton(
                                     onClick = {
                                         copyToClipboard(context, "MAC Orient Player", identity.virtualMac)
-                                        onCopyFeedback("Adresse MAC ${identity.virtualMac} copiée dans le presse-papiers")
+                                        onCopyFeedback(tr("Adresse MAC %1 copiée dans le presse-papiers", identity.virtualMac))
                                     },
                                     modifier = Modifier.testTag("copy_mac_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = "Copier l'adresse MAC",
+                                        contentDescription = tr("Copier l'adresse MAC"),
                                         tint = OrientTurquoise
                                     )
                                 }
@@ -277,7 +278,7 @@ fun ActivationMacDialog(
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
-                                        text = "CODE D'ACTIVATION",
+                                        text = tr("CODE D'ACTIVATION"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = OrientTextSecondary
                                     )
@@ -301,7 +302,7 @@ fun ActivationMacDialog(
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
-                                        text = "CLÉ APPAREIL (KEY)",
+                                        text = tr("CLÉ APPAREIL (KEY)"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = OrientTextSecondary
                                     )
@@ -377,7 +378,7 @@ fun ActivationMacDialog(
                                     color = Color.White
                                 )
                                 Text(
-                                    text = serverStatus,
+                                    text = tr(serverStatus),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = OrientTextSecondary
                                 )
@@ -391,7 +392,7 @@ fun ActivationMacDialog(
                             ) {
                                 Icon(Icons.Default.Sync, contentDescription = null, tint = OrientTurquoise, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Vérifier Activation", color = Color.White)
+                                Text(tr("Vérifier Activation"), color = Color.White)
                             }
                         }
                     }

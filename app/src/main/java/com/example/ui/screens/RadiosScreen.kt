@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.VioletLight
+import com.example.ui.theme.SoftText
+import com.example.ui.theme.SelectedBorder
+import com.example.ui.theme.SelectedBlue
+import com.example.ui.theme.LineBlue
+import com.example.core.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -62,12 +68,12 @@ fun RadiosScreen(
     var isListening by remember { mutableStateOf(false) }
 
     val countries = remember(stations) {
-        stations.groupingBy { it.country.ifBlank { "Autres" } }.eachCount()
+        stations.groupingBy { it.country.ifBlank { tr("Autres") } }.eachCount()
             .map { OrientCategory(it.key, it.value, Icons.Default.Public to Color(0xFF7FB2FF)) }
     }
     val visible = remember(stations, country, searchQuery) {
         stations.filter {
-            (country == ALL_COUNTRIES || it.country.ifBlank { "Autres" } == country) &&
+            (country == ALL_COUNTRIES || it.country.ifBlank { tr("Autres") } == country) &&
                 (searchQuery.isBlank() || listOf(it.name, it.genre, it.country).any { text -> text.contains(searchQuery, ignoreCase = true) })
         }
     }
@@ -81,9 +87,9 @@ fun RadiosScreen(
         onSelectTab = onSelectTab,
         commands = {
             MenuCommand(onOpenMenu)
-            OkCommand(if (isListening) "Arrêter" else "Écouter", toggle)
+            OkCommand(if (isListening) tr("Arrêter") else tr("Écouter"), toggle)
             BackCommand { onSelectTab(OrientNavTab.HOME_HUB) }
-            Command("Plein écran", { current?.let(onOpenFullscreen) }) {
+            Command(tr("Plein écran"), { current?.let(onOpenFullscreen) }) {
                 Icon(Icons.Default.Fullscreen, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
         }
@@ -100,7 +106,7 @@ fun RadiosScreen(
             if (showPromo) PromoCard()
         }
         if (visible.isEmpty()) {
-            EmptyPanel(if (stations.isEmpty()) message else "Aucune radio ici", Modifier.weight(0.425f))
+            EmptyPanel(if (stations.isEmpty()) message else tr("Aucune radio ici"), Modifier.weight(0.425f))
         } else {
             LazyColumn(
                 state = remember(country, searchQuery) { LazyListState() },
@@ -118,7 +124,7 @@ fun RadiosScreen(
                 }
             }
         }
-        if (current == null) EmptyPanel("Choisissez une radio", Modifier.weight(0.36f))
+        if (current == null) EmptyPanel(tr("Choisissez une radio"), Modifier.weight(0.36f))
         else StationPanel(current, isListening, state, toggle, Modifier.weight(0.36f))
     }
 }
@@ -132,8 +138,8 @@ private fun StationRow(station: RadioStation, selected: Boolean, listening: Bool
             .then(
                 if (selected) Modifier
                     .clip(PanelShape)
-                    .background(Color(0xFF12389B))
-                    .border(2.dp, Color(0xFF55B4FF), PanelShape)
+                    .background(SelectedBlue)
+                    .border(2.dp, SelectedBorder, PanelShape)
                 else Modifier
             )
             .tvClickable(PanelShape, onClick = onClick)
@@ -193,7 +199,7 @@ private fun StationPanel(station: RadioStation, listening: Boolean, state: Radio
         Label(listOf(station.country, station.quality).filter { it.isNotBlank() }.joinToString(" • "), 12.sp, color = SoftText)
         if (station.genre.isNotEmpty()) Label(station.genre, 12.sp, color = SoftText)
         PillButton(
-            label = if (listening) "Arrêter" else "Écouter",
+            label = if (listening) tr("Arrêter") else tr("Écouter"),
             icon = if (listening) Icons.Default.Stop else Icons.Default.PlayArrow,
             primary = true,
             modifier = Modifier.testTag("radio_play_button"),
@@ -201,9 +207,9 @@ private fun StationPanel(station: RadioStation, listening: Boolean, state: Radio
         )
         val status = when {
             !listening -> ""
-            state == RadioState.PLAYING -> "En cours d'écoute"
-            state == RadioState.ERROR -> "Cette radio ne répond pas"
-            else -> "Connexion…"
+            state == RadioState.PLAYING -> tr("En cours d'écoute")
+            state == RadioState.ERROR -> tr("Cette radio ne répond pas")
+            else -> tr("Connexion…")
         }
         Label(status, 12.sp, color = if (state == RadioState.ERROR) Color(0xFFFF7A8A) else VioletLight)
     }

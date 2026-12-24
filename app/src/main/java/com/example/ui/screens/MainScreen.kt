@@ -1,5 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.SwapHoriz
+import com.example.ui.theme.NightBlue
+import com.example.ui.theme.Blue
+import com.example.core.i18n.tr
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -85,7 +94,6 @@ import com.example.ui.theme.OrientGradients
 import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientTextSecondary
 import com.example.ui.theme.OrientTurquoise
-import com.example.ui.viewmodel.AppLanguage
 import com.example.ui.viewmodel.OrientNavTab
 import com.example.ui.viewmodel.OrientViewModel
 
@@ -135,6 +143,11 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val serverStatus by viewModel.serverStatus.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
 
+    val activePlaylistId by viewModel.activePlaylistId.collectAsStateWithLifecycle()
+    val activePlaylist = playlists.find { it.id == activePlaylistId }
+    var showPlaylistChooser by rememberSaveable { mutableStateOf(false) }
+    var showAddPlaylist by rememberSaveable { mutableStateOf(false) }
+
     var favoriteSection by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(currentTab) {
@@ -163,12 +176,12 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     }
 
     if (fullscreenPlayback != null) {
-        OrientFullscreenVideoPlayer(
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { OrientFullscreenVideoPlayer(
             item = fullscreenPlayback!!,
             onClose = { posMs, durMs -> viewModel.savePlaybackProgressAndClose(posMs, durMs) },
             onZapChannel = { delta -> viewModel.zapChannel(delta) },
             onNextEpisode = { viewModel.triggerNextEpisodeIfAvailable() }
-        )
+        ) }
         return
     }
 
@@ -187,24 +200,6 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
             .onKeyEvent { event ->
                 if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     when (event.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (currentTab == OrientNavTab.HOME_HUB) {
-                                viewModel.selectHomeCardIndex((selectedHomeCardIndex - 1 + 6) % 6)
-                                true
-                            } else false
-                        }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (currentTab == OrientNavTab.HOME_HUB) {
-                                viewModel.selectHomeCardIndex((selectedHomeCardIndex + 1) % 6)
-                                true
-                            } else false
-                        }
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                            if (currentTab == OrientNavTab.HOME_HUB) {
-                                viewModel.activateSelectedHomeCard()
-                                true
-                            } else false
-                        }
                         KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                             if (showsLiveTv) {
                                 viewModel.zapChannel(if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
@@ -225,7 +220,6 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         if (currentTab != OrientNavTab.HOME_HUB && !hasOwnFrame) {
             OrientSubScreenTopBar(
                 currentTab = currentTab,
-                language = language,
                 virtualMac = identity.virtualMac,
                 onBackToHome = { viewModel.selectTab(OrientNavTab.HOME_HUB) },
                 onSelectTab = { viewModel.selectTab(it) },
@@ -257,7 +251,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "Fermer",
+                        text = tr("Fermer"),
                         style = MaterialTheme.typography.labelSmall,
                         color = OrientTurquoise,
                         fontWeight = FontWeight.Bold
@@ -272,12 +266,15 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     selectedCardIndex = selectedHomeCardIndex,
                     recommendedItems = recommendedItems,
                     virtualMac = identity.virtualMac,
+                    activePlaylistName = playlists.takeIf { it.isNotEmpty() }?.let { activePlaylist?.name ?: tr("Toutes les playlists") },
+                    onFocusCard = { viewModel.selectHomeCardIndex(it) },
+                    onChoosePlaylist = { showPlaylistChooser = true },
+                    onAddPlaylist = { showAddPlaylist = true },
                     onSelectCard = { index, targetTab ->
                         viewModel.selectHomeCardIndex(index)
                         viewModel.selectTab(targetTab)
                     },
                     onPlayRecommended = { item -> viewModel.openRecommendedItem(item) },
-                    onOpenPlaylists = { viewModel.selectTab(OrientNavTab.PLAYLISTS) },
                     onSeeAllRecommended = { viewModel.selectTab(OrientNavTab.MOVIES) },
                     onOpenSettings = { viewModel.selectTab(OrientNavTab.SETTINGS) },
                     onOpenMacDialog = { viewModel.setShowMacActivationModal(true) }
@@ -291,7 +288,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     parentalEnabled = parentalEnabled,
                     isAdultUnlocked = isAdultUnlocked,
                     isImporting = importingPlaylistIds.isNotEmpty(),
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onSelectCategory = { viewModel.selectLiveCategory(it) },
@@ -307,7 +304,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     searchQuery = searchQuery,
                     selectedMovie = selectedMovieDetail,
                     isImporting = importingPlaylistIds.isNotEmpty(),
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onSelectCategory = { viewModel.selectMovieCategory(it) },
@@ -319,12 +316,12 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 OrientNavTab.SERIES -> SeriesScreen(
                     seriesList = seriesList,
                     episodes = selectedEpisodes,
-                    episodesMessage = episodesMessage,
+                    episodesMessage = tr(episodesMessage),
                     selectedCategory = selectedSeriesCat,
                     searchQuery = searchQuery,
                     selectedSeries = selectedSeriesDetail,
                     isImporting = importingPlaylistIds.isNotEmpty(),
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onSelectCategory = { viewModel.selectSeriesCategory(it) },
@@ -335,9 +332,9 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
 
                 OrientNavTab.RADIOS -> RadiosScreen(
                     stations = radioStations,
-                    message = radiosMessage,
+                    message = tr(radiosMessage),
                     searchQuery = searchQuery,
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onOpenFullscreen = { viewModel.playRadioStation(it) }
@@ -348,7 +345,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     movies = movies,
                     seriesList = seriesList,
                     selectedSection = favoriteSection,
-                    tabTitle = { tabTitleForLang(it, language) },
+                    tabTitle = { tr(it.titleFr) },
                     onSelectTab = { viewModel.selectTab(it) },
                     onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
                     onSelectSection = { favoriteSection = it },
@@ -382,7 +379,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 OrientNavTab.CATCH_UP -> CatchUpScreen(
                     channels = visibleChannels,
                     selectedChannel = catchUpChannel,
-                    message = catchUpMessage,
+                    message = tr(catchUpMessage),
                     onSelectChannel = { viewModel.selectCatchUpChannel(it) },
                     programs = catchUpPrograms,
                     searchQuery = searchQuery,
@@ -391,10 +388,12 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
 
                 OrientNavTab.PLAYLISTS -> PlaylistsScreen(
                     playlists = playlists,
+                    activeId = activePlaylistId,
+                    onSelect = { viewModel.selectPlaylist(it) },
                     clientSiteUrl = BuildConfig.CLIENT_SITE_URL,
                     isRefreshing = isRefreshing,
                     importingIds = importingPlaylistIds,
-                    onAdd = { name, protocol, url, user, pass, mac -> viewModel.addPlaylist(name, protocol, url, user, pass, mac) },
+                    onAdd = { showAddPlaylist = true },
                     onImportFile = { viewModel.importM3uFile(it) },
                     onRefresh = { viewModel.syncNow() },
                     onDelete = { viewModel.deletePlaylist(it) }
@@ -448,9 +447,41 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 viewModel.setShowQuickMenuModal(false)
                 viewModel.selectTab(tab)
             },
+            activePlaylistName = activePlaylist?.name ?: tr("Toutes les playlists"),
+            onChoosePlaylist = {
+                viewModel.setShowQuickMenuModal(false)
+                showPlaylistChooser = true
+            },
             onOpenMacModal = {
                 viewModel.setShowQuickMenuModal(false)
                 viewModel.setShowMacActivationModal(true)
+            }
+        )
+    }
+
+    if (showPlaylistChooser) {
+        PlaylistChooserDialog(
+            playlists = playlists,
+            activeId = activePlaylistId,
+            importingIds = importingPlaylistIds,
+            onSelect = {
+                showPlaylistChooser = false
+                viewModel.selectPlaylist(it)
+            },
+            onAdd = {
+                showPlaylistChooser = false
+                showAddPlaylist = true
+            },
+            onDismiss = { showPlaylistChooser = false }
+        )
+    }
+
+    if (showAddPlaylist) {
+        AddPlaylistDialog(
+            onDismiss = { showAddPlaylist = false },
+            onConfirm = { name, protocol, url, user, pass, mac ->
+                showAddPlaylist = false
+                viewModel.addPlaylist(name, protocol, url, user, pass, mac)
             }
         )
     }
@@ -501,7 +532,7 @@ private fun OrientTvBottomStatusBar(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = serverStatusText,
+                    text = tr(serverStatusText),
                     color = if (isServerActive) OrientEmerald else OrientCoralRed,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
@@ -538,7 +569,7 @@ private fun OrientTvBottomStatusBar(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Sélectionner",
+                        text = tr("Sélectionner"),
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -562,14 +593,14 @@ private fun OrientTvBottomStatusBar(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Undo,
-                            contentDescription = "Retour",
+                            contentDescription = tr("Retour"),
                             tint = OrientTurquoise,
                             modifier = Modifier.size(12.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Retour",
+                        text = tr("Retour"),
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -593,14 +624,14 @@ private fun OrientTvBottomStatusBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Menu,
-                            contentDescription = "Menu",
+                            contentDescription = tr("Menu"),
                             tint = OrientTurquoise,
                             modifier = Modifier.size(13.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Menu",
+                        text = tr("Menu"),
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -614,7 +645,6 @@ private fun OrientTvBottomStatusBar(
 @Composable
 private fun OrientSubScreenTopBar(
     currentTab: OrientNavTab,
-    language: AppLanguage,
     virtualMac: String,
     onBackToHome: () -> Unit,
     onSelectTab: (OrientNavTab) -> Unit,
@@ -639,7 +669,7 @@ private fun OrientSubScreenTopBar(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Retour à l'accueil",
+                contentDescription = tr("Retour à l'accueil"),
                 tint = OrientTurquoise,
                 modifier = Modifier.size(20.dp)
             )
@@ -663,7 +693,7 @@ private fun OrientSubScreenTopBar(
         ) {
             items(OrientNavTab.entries) { tab ->
                 val isSelected = tab == currentTab
-                val label = tabTitleForLang(tab, language)
+                val label = tr(tab.titleFr)
                 OrientGradientPill(
                     selected = isSelected,
                     onClick = { onSelectTab(tab) },
@@ -722,6 +752,8 @@ private fun OrientQuickMenuDialog(
     activationCode: String,
     onDismiss: () -> Unit,
     onNavigateTab: (OrientNavTab) -> Unit,
+    activePlaylistName: String,
+    onChoosePlaylist: () -> Unit,
     onOpenMacModal: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -738,7 +770,7 @@ private fun OrientQuickMenuDialog(
                 )
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -747,7 +779,7 @@ private fun OrientQuickMenuDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "MENU PRINCIPAL ORIENT PLAYER",
+                        text = tr("MENU PRINCIPAL ORIENT PLAYER"),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
@@ -764,36 +796,43 @@ private fun OrientQuickMenuDialog(
 
                 QuickMenuOptionButton(
                     icon = Icons.Default.Home,
-                    title = "Accueil Orient Player",
-                    subtitle = "Interface principale TV en direct, Films, Séries, Radios",
+                    title = tr("Accueil Orient Player"),
+                    subtitle = tr("Interface principale TV en direct, Films, Séries, Radios"),
                     onClick = { onNavigateTab(OrientNavTab.HOME_HUB) }
                 )
 
                 QuickMenuOptionButton(
+                    icon = Icons.Default.SwapHoriz,
+                    title = tr("Changer de playlist"),
+                    subtitle = tr("Playlist affichée : %1", activePlaylistName),
+                    onClick = onChoosePlaylist
+                )
+
+                QuickMenuOptionButton(
                     icon = Icons.Default.QrCode2,
-                    title = "Adresse MAC Virtuelle & QR Code",
-                    subtitle = "MAC : $virtualMac • Code : $activationCode",
+                    title = tr("Adresse MAC Virtuelle & QR Code"),
+                    subtitle = tr("MAC : %1 • Code : %2", virtualMac, activationCode),
                     onClick = onOpenMacModal
                 )
 
                 QuickMenuOptionButton(
                     icon = Icons.Default.History,
                     title = "Catch Up TV / Replay",
-                    subtitle = "Revoir les programmes TV diffusés ces derniers jours",
+                    subtitle = tr("Revoir les programmes TV diffusés ces derniers jours"),
                     onClick = { onNavigateTab(OrientNavTab.CATCH_UP) }
                 )
 
                 QuickMenuOptionButton(
                     icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                    title = "Mes playlists",
-                    subtitle = "Ajouter, actualiser ou supprimer une playlist Xtream, M3U ou Stalker",
+                    title = tr("Mes playlists"),
+                    subtitle = tr("Ajouter, actualiser ou supprimer une playlist Xtream, M3U ou Stalker"),
                     onClick = { onNavigateTab(OrientNavTab.PLAYLISTS) }
                 )
 
                 QuickMenuOptionButton(
                     icon = Icons.Default.Settings,
-                    title = "Paramètres & Contrôle Parental",
-                    subtitle = "Langue, Thème, Cache, Mise à jour playlist et Code PIN",
+                    title = tr("Paramètres & Contrôle Parental"),
+                    subtitle = tr("Langue, Thème, Cache, Mise à jour playlist et Code PIN"),
                     onClick = { onNavigateTab(OrientNavTab.SETTINGS) }
                 )
 
@@ -802,7 +841,7 @@ private fun OrientQuickMenuDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Fermer", color = OrientTurquoise)
+                        Text(tr("Fermer"), color = OrientTurquoise)
                     }
                 }
             }
@@ -868,13 +907,5 @@ private fun iconForTab(tab: OrientNavTab): ImageVector {
         OrientNavTab.CATCH_UP -> Icons.Default.History
         OrientNavTab.PLAYLISTS -> Icons.AutoMirrored.Filled.PlaylistPlay
         OrientNavTab.SETTINGS -> Icons.Default.Settings
-    }
-}
-
-private fun tabTitleForLang(tab: OrientNavTab, lang: AppLanguage): String {
-    return when (lang) {
-        AppLanguage.FR -> tab.titleFr
-        AppLanguage.EN -> tab.titleEn
-        AppLanguage.AR -> tab.titleAr
     }
 }

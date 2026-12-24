@@ -1,5 +1,21 @@
 package com.example.ui.screens
 
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import com.example.core.i18n.AppText
+import com.example.ui.theme.Blue
+import com.example.core.i18n.tr
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -74,18 +90,20 @@ data class HomeCategoryCardSpec(
     val title: String,
     val subtitle: String,
     val targetTab: OrientNavTab,
-    @DrawableRes val artworkRes: Int,
-    val glowColor: Color
+    @DrawableRes val artworkRes: Int
 )
 
 @Composable
 fun HomeHubScreen(
     selectedCardIndex: Int,
     recommendedItems: List<RecommendedMediaItem>,
+    activePlaylistName: String?,
     virtualMac: String,
+    onFocusCard: (Int) -> Unit,
     onSelectCard: (Int, OrientNavTab) -> Unit,
+    onChoosePlaylist: () -> Unit,
+    onAddPlaylist: () -> Unit,
     onPlayRecommended: (RecommendedMediaItem) -> Unit,
-    onOpenPlaylists: () -> Unit,
     onSeeAllRecommended: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMacDialog: () -> Unit
@@ -97,58 +115,58 @@ fun HomeHubScreen(
                 title = "TV en direct",
                 subtitle = "Chaînes TV",
                 targetTab = OrientNavTab.LIVE_TV,
-                artworkRes = R.drawable.card_art_live_tv,
-                glowColor = OrientTurquoise
+                artworkRes = R.drawable.card_art_live_tv
             ),
             HomeCategoryCardSpec(
                 index = 1,
                 title = "Films",
                 subtitle = "Derniers ajouts",
                 targetTab = OrientNavTab.MOVIES,
-                artworkRes = R.drawable.card_art_movies,
-                glowColor = OrientTurquoise
+                artworkRes = R.drawable.card_art_movies
             ),
             HomeCategoryCardSpec(
                 index = 2,
                 title = "Séries",
                 subtitle = "Vos séries préférées",
                 targetTab = OrientNavTab.SERIES,
-                artworkRes = R.drawable.card_art_series,
-                glowColor = OrientTurquoise
+                artworkRes = R.drawable.card_art_series
             ),
             HomeCategoryCardSpec(
                 index = 3,
                 title = "Radios",
                 subtitle = "Toutes les radios",
                 targetTab = OrientNavTab.RADIOS,
-                artworkRes = R.drawable.card_art_radios,
-                glowColor = OrientTurquoise
+                artworkRes = R.drawable.card_art_radios
             ),
             HomeCategoryCardSpec(
                 index = 4,
                 title = "Favoris",
                 subtitle = "Vos contenus",
                 targetTab = OrientNavTab.FAVORITES,
-                artworkRes = R.drawable.card_art_favorites,
-                glowColor = OrientTurquoise
+                artworkRes = R.drawable.card_art_favorites
             ),
             HomeCategoryCardSpec(
                 index = 5,
                 title = "Recherche",
                 subtitle = "Trouvez facilement",
                 targetTab = OrientNavTab.SEARCH,
-                artworkRes = R.drawable.card_art_search,
-                glowColor = OrientTurquoise
+                artworkRes = R.drawable.card_art_search
             )
         )
     }
 
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Téléphone : textes réduits pour garder une ligne et laisser leur hauteur aux affiches.
+    val narrow = LocalConfiguration.current.screenWidthDp < 860
+    val firstCard = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { firstCard.requestFocus() } }
+
     var currentTimeStr by remember { mutableStateOf("") }
     var currentDateStr by remember { mutableStateOf("") }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(AppText.language) {
         val timeFmt = SimpleDateFormat("HH:mm", Locale.FRANCE)
-        val dateFmt = SimpleDateFormat("EEE d MMM yyyy", Locale.FRANCE)
+        val dateFmt = SimpleDateFormat("EEE d MMM yyyy", AppText.locale)
         while (true) {
             val now = Date()
             currentTimeStr = timeFmt.format(now)
@@ -181,7 +199,11 @@ fun HomeHubScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.horizontalGradient(
+                        if (isRtl) Brush.horizontalGradient(
+                            0.0f to Color.Transparent,
+                            0.72f to OrientDeepNavy.copy(alpha = 0.55f),
+                            1.0f to OrientMidnightDark
+                        ) else Brush.horizontalGradient(
                             0.0f to OrientMidnightDark,
                             0.28f to OrientDeepNavy.copy(alpha = 0.55f),
                             1.0f to Color.Transparent
@@ -260,7 +282,7 @@ fun HomeHubScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.QrCode2,
-                                contentDescription = "MAC Virtuelle",
+                                contentDescription = tr("MAC Virtuelle"),
                                 tint = OrientTurquoise,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -276,7 +298,7 @@ fun HomeHubScreen(
 
                     Icon(
                         imageVector = Icons.Default.Wifi,
-                        contentDescription = "Wi-Fi Connecté",
+                        contentDescription = tr("Wi-Fi Connecté"),
                         tint = OrientTurquoise,
                         modifier = Modifier.size(18.dp)
                     )
@@ -311,7 +333,7 @@ fun HomeHubScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Settings,
-                            contentDescription = "Paramètres",
+                            contentDescription = tr("Paramètres"),
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
@@ -320,31 +342,49 @@ fun HomeHubScreen(
             }
 
             // 2. HERO HEADLINE ("Le meilleur du divertissement" + Electric Blue/Turquoise Gradient Bar)
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 4.dp)
+                    .padding(top = 2.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
-                Text(
-                    text = "Le meilleur du divertissement",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Films • Séries • TV en direct • Radios",
-                    color = OrientTextSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .width(44.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(OrientGradients.PrimaryButtonBrush)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tr("Le meilleur du divertissement"),
+                        color = Color.White,
+                        fontSize = if (narrow) 17.sp else 22.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = tr("Films • Séries • TV en direct • Radios"),
+                        color = OrientTextSecondary,
+                        fontSize = if (narrow) 11.sp else 13.sp,
+                        maxLines = 1,
+                        fontWeight = FontWeight.Normal
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(OrientGradients.PrimaryButtonBrush)
+                    )
+                }
+                // Playlist affichée, à changer à tout moment, et ajout direct
+                if (activePlaylistName != null) {
+                    PillButton(
+                        activePlaylistName, Icons.AutoMirrored.Filled.PlaylistPlay, primary = false,
+                        modifier = Modifier.widthIn(max = if (narrow) 170.dp else 230.dp).testTag("home_choose_playlist"), onClick = onChoosePlaylist
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                }
+                PillButton(
+                    tr("Ajouter une playlist"), Icons.Default.Add, primary = true,
+                    modifier = Modifier.testTag("home_add_playlist_btn"), onClick = onAddPlaylist
                 )
             }
 
@@ -391,15 +431,34 @@ fun HomeHubScreen(
                                 }
                             )
                             .clip(RoundedCornerShape(14.dp))
+                            .then(if (isSelected) Modifier.focusRequester(firstCard) else Modifier)
+                            .onFocusChanged { if (it.isFocused) onFocusCard(card.index) }
                             .clickable { onSelectCard(card.index, card.targetTab) }
                             .testTag("home_card_${card.targetTab.name}")
                     ) {
                         Image(
                             painter = painterResource(id = card.artworkRes),
-                            contentDescription = "${card.title} - ${card.subtitle}",
+                            contentDescription = null,
                             contentScale = ContentScale.FillBounds,
                             modifier = Modifier.fillMaxSize()
                         )
+                        // Le texte est dessiné par l'app pour suivre la langue ; l'image garde l'icône et la flèche.
+                        Column(
+                            modifier = Modifier
+                                .align(AbsoluteAlignment.TopLeft)
+                                .padding(top = 61.dp)
+                                .fillMaxWidth(0.88f)
+                                .absolutePadding(left = if (narrow) 9.dp else 13.dp)
+                        ) {
+                            Text(
+                                tr(card.title), color = Color.White, fontSize = if (narrow) 11.5.sp else 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Left, modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                tr(card.subtitle), color = Color.White.copy(alpha = 0.85f), fontSize = if (narrow) 7.5.sp else 9.sp, lineHeight = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Left, modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
@@ -423,7 +482,7 @@ fun HomeHubScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Recommandé pour vous",
+                            text = tr("Recommandé pour vous"),
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -441,14 +500,14 @@ fun HomeHubScreen(
                             .testTag("see_all_recommended_btn")
                     ) {
                         Text(
-                            text = "Voir tout",
+                            text = tr("Voir tout"),
                             color = OrientTurquoise,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Voir tout",
+                            contentDescription = tr("Voir tout"),
                             tint = OrientTurquoise,
                             modifier = Modifier.size(16.dp)
                         )
@@ -462,13 +521,14 @@ fun HomeHubScreen(
                             .height(106.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .border(1.dp, OrientBorderBlue, RoundedCornerShape(10.dp))
-                            .clickable { onOpenPlaylists() }
+                            .clickable { if (activePlaylistName == null) onAddPlaylist() else onChoosePlaylist() }
                             .padding(horizontal = 20.dp)
                             .testTag("home_add_playlist"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Ajoutez une playlist pour voir ici vos films et séries",
+                            text = if (activePlaylistName == null) tr("Ajoutez une playlist pour voir ici vos films et séries")
+                            else tr("Cette playlist ne contient ni film ni série"),
                             color = OrientTextSecondary,
                             fontSize = 14.sp
                         )

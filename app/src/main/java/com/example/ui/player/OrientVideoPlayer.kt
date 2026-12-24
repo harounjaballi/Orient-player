@@ -1,5 +1,8 @@
 package com.example.ui.player
 
+import com.example.ui.theme.PromoEnd
+import androidx.media3.common.TrackSelectionOverride
+import com.example.core.i18n.tr
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -125,15 +128,15 @@ fun OrientFullscreenVideoPlayer(
 
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var selectedQualityLabel by remember { mutableStateOf("Auto (UHD/FHD)") }
-    var selectedAudioLabel by remember { mutableStateOf("Audio Principal (Stéréo/Dolby)") }
+    var selectedAudioLabel by remember { mutableStateOf("") }
     var selectedSubtitleLabel by remember { mutableStateOf("Désactivés") }
 
     var showQualityDialog by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
 
-    var availableAudioTracks by remember { mutableStateOf(listOf("Audio Principal (Original)", "Français (Dolby Digital)", "English (AAC 2.0)")) }
-    var availableSubtitles by remember { mutableStateOf(listOf("Désactivés", "Français (Complet)", "English (CC)", "العربية")) }
+    var availableAudioTracks by remember { mutableStateOf(emptyMap<String, TrackSelectionOverride>()) }
+    var availableSubtitles by remember { mutableStateOf(emptyMap<String, TrackSelectionOverride>()) }
 
     val exoPlayer = remember(context) {
         iptvPlayerBuilder(context)
@@ -187,32 +190,36 @@ fun OrientFullscreenVideoPlayer(
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                val audioNames = mutableListOf<String>()
-                val textNames = mutableListOf("Désactivés")
+                val audioTracks = LinkedHashMap<String, TrackSelectionOverride>()
+                val textTracks = LinkedHashMap<String, TrackSelectionOverride>()
+                var playingAudio = ""
                 for (group in tracks.groups) {
                     if (group.type == C.TRACK_TYPE_AUDIO) {
                         for (i in 0 until group.length) {
                             val format = group.getTrackFormat(i)
-                            val label = format.label ?: format.language?.uppercase(Locale.ROOT) ?: "Piste Audio #${audioNames.size + 1}"
-                            val channels = if (format.channelCount > 2) "5.1" else "Stéréo"
-                            audioNames.add("$label ($channels)")
+                            val label = format.label ?: format.language?.uppercase(Locale.ROOT) ?: tr("Piste Audio #%1", audioTracks.size + 1)
+                            val channels = if (format.channelCount > 2) "5.1" else tr("Stéréo")
+                            val name = "$label ($channels)".let { if (it in audioTracks) "$it #${audioTracks.size + 1}" else it }
+                            audioTracks[name] = TrackSelectionOverride(group.mediaTrackGroup, i)
+                            if (group.isTrackSelected(i)) playingAudio = name
                         }
                     } else if (group.type == C.TRACK_TYPE_TEXT) {
                         for (i in 0 until group.length) {
                             val format = group.getTrackFormat(i)
-                            val label = format.label ?: format.language?.uppercase(Locale.ROOT) ?: "Sous-titre #${textNames.size}"
-                            textNames.add(label)
+                            val label = format.label ?: format.language?.uppercase(Locale.ROOT) ?: tr("Sous-titre #%1", textTracks.size + 1)
+                            textTracks[if (label in textTracks) "$label #${textTracks.size + 1}" else label] = TrackSelectionOverride(group.mediaTrackGroup, i)
                         }
                     }
                 }
-                if (audioNames.isNotEmpty()) availableAudioTracks = audioNames.distinct()
-                if (textNames.size > 1) availableSubtitles = textNames.distinct()
+                availableAudioTracks = audioTracks
+                availableSubtitles = textTracks
+                selectedAudioLabel = playingAudio
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 if (autoReconnectCount < 3) {
                     autoReconnectCount++
-                    errorMessage = "Reconnexion automatique au flux (${autoReconnectCount}/3)…"
+                    errorMessage = tr("Reconnexion automatique au flux (%1/3)…", autoReconnectCount)
                     isBuffering = true
                     reconnection?.cancel()
                     reconnection = scope.launch {
@@ -220,7 +227,7 @@ fun OrientFullscreenVideoPlayer(
                         if (item.isLiveChannel) exoPlayer.reconnectToLive() else exoPlayer.prepare()
                     }
                 } else {
-                    errorMessage = "Flux temporairement indisponible (${error.errorCodeName})"
+                    errorMessage = tr("Flux temporairement indisponible (%1)", error.errorCodeName)
                     isBuffering = false
                 }
             }
@@ -344,7 +351,7 @@ fun OrientFullscreenVideoPlayer(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = errorMessage ?: "Chargement rapide du flux Media3…",
+                    text = errorMessage ?: tr("Chargement rapide du flux Media3…"),
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White
                 )
@@ -367,13 +374,13 @@ fun OrientFullscreenVideoPlayer(
                 ) {
                     Icon(
                         imageVector = Icons.Default.WarningAmber,
-                        contentDescription = "Erreur de flux",
+                        contentDescription = tr("Erreur de flux"),
                         tint = OrientCoralRed,
                         modifier = Modifier.size(44.dp)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = errorMessage ?: "Erreur de lecture",
+                        text = errorMessage ?: tr("Erreur de lecture"),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White
                     )
@@ -391,7 +398,7 @@ fun OrientFullscreenVideoPlayer(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Reconnecter maintenant")
+                        Text(tr("Reconnecter maintenant"))
                     }
                 }
             }
@@ -435,7 +442,7 @@ fun OrientFullscreenVideoPlayer(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Quitter le lecteur",
+                            contentDescription = tr("Quitter le lecteur"),
                             tint = Color.White
                         )
                     }
@@ -492,7 +499,7 @@ fun OrientFullscreenVideoPlayer(
                             onClick = { showSubtitleDialog = true },
                             modifier = Modifier.testTag("player_subtitle_button")
                         ) {
-                            Icon(Icons.Default.ClosedCaption, contentDescription = "Sous-titres", tint = OrientTurquoise, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.ClosedCaption, contentDescription = tr("Sous-titres"), tint = OrientTurquoise, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("CC", color = Color.White, style = MaterialTheme.typography.labelMedium)
                         }
@@ -501,7 +508,7 @@ fun OrientFullscreenVideoPlayer(
                             onClick = { showQualityDialog = true },
                             modifier = Modifier.testTag("player_quality_button")
                         ) {
-                            Icon(Icons.Default.Hd, contentDescription = "Qualité", tint = OrientEmerald, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Hd, contentDescription = tr("Qualité"), tint = OrientEmerald, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(selectedQualityLabel.substringBefore(" "), color = Color.White, style = MaterialTheme.typography.labelMedium)
                         }
@@ -516,7 +523,7 @@ fun OrientFullscreenVideoPlayer(
                             },
                             modifier = Modifier.testTag("player_aspect_button")
                         ) {
-                            Icon(Icons.Default.AspectRatio, contentDescription = "Format d'écran", tint = Color.White)
+                            Icon(Icons.Default.AspectRatio, contentDescription = tr("Format d'écran"), tint = Color.White)
                         }
                     }
                 }
@@ -533,7 +540,7 @@ fun OrientFullscreenVideoPlayer(
                             colors = ButtonDefaults.buttonColors(containerColor = OrientMidnightDark.copy(alpha = 0.8f)),
                             modifier = Modifier.testTag("player_zap_prev_button")
                         ) {
-                            Icon(Icons.Default.SkipPrevious, contentDescription = "Chaîne précédente", tint = OrientTurquoise)
+                            Icon(Icons.Default.SkipPrevious, contentDescription = tr("Chaîne précédente"), tint = OrientTurquoise)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("CH -", color = Color.White)
                         }
@@ -545,7 +552,7 @@ fun OrientFullscreenVideoPlayer(
                                 .background(OrientMidnightDark.copy(alpha = 0.75f), CircleShape)
                                 .testTag("player_replay10_button")
                         ) {
-                            Icon(Icons.Default.Replay10, contentDescription = "Reculer 10s", tint = Color.White, modifier = Modifier.size(30.dp))
+                            Icon(Icons.Default.Replay10, contentDescription = tr("Reculer 10s"), tint = Color.White, modifier = Modifier.size(30.dp))
                         }
                     }
 
@@ -560,7 +567,7 @@ fun OrientFullscreenVideoPlayer(
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Lecture",
+                            contentDescription = if (isPlaying) "Pause" else tr("Lecture"),
                             tint = Color.White,
                             modifier = Modifier.size(38.dp)
                         )
@@ -574,7 +581,7 @@ fun OrientFullscreenVideoPlayer(
                         ) {
                             Text("CH +", color = Color.White)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Icon(Icons.Default.SkipNext, contentDescription = "Chaîne suivante", tint = OrientTurquoise)
+                            Icon(Icons.Default.SkipNext, contentDescription = tr("Chaîne suivante"), tint = OrientTurquoise)
                         }
                     } else {
                         IconButton(
@@ -584,7 +591,7 @@ fun OrientFullscreenVideoPlayer(
                                 .background(OrientMidnightDark.copy(alpha = 0.75f), CircleShape)
                                 .testTag("player_forward10_button")
                         ) {
-                            Icon(Icons.Default.Forward10, contentDescription = "Avancer 10s", tint = Color.White, modifier = Modifier.size(30.dp))
+                            Icon(Icons.Default.Forward10, contentDescription = tr("Avancer 10s"), tint = Color.White, modifier = Modifier.size(30.dp))
                         }
                     }
                 }
@@ -682,11 +689,11 @@ fun OrientFullscreenVideoPlayer(
                             ) {
                                 Icon(Icons.Default.SkipNext, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Épisode suivant : S${item.nextEpisode.seasonNumber}E${item.nextEpisode.episodeNumber}")
+                                Text(tr("Épisode suivant : S%1E%2", item.nextEpisode.seasonNumber, item.nextEpisode.episodeNumber))
                             }
                         } else {
                             Text(
-                                text = "Moteur AndroidX Media3 • HLS / MPEG-TS / MP4 • Audio: $selectedAudioLabel",
+                                text = tr("Moteur AndroidX Media3 • HLS / MPEG-TS / MP4 • Audio: %1", selectedAudioLabel),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.7f)
                             )
@@ -703,11 +710,11 @@ fun OrientFullscreenVideoPlayer(
             "Auto (UHD/FHD)" to Int.MAX_VALUE,
             "1080p Full HD (8 Mbps)" to 1080,
             "720p HD (4 Mbps)" to 720,
-            "480p Économie de données" to 480
+            tr("480p Économie de données") to 480
         )
         AlertDialog(
             onDismissRequest = { showQualityDialog = false },
-            title = { Text("Qualité Vidéo du Flux") },
+            title = { Text(tr("Qualité Vidéo du Flux")) },
             text = {
                 Column {
                     qualities.forEach { (label, maxHeight) ->
@@ -737,7 +744,7 @@ fun OrientFullscreenVideoPlayer(
             },
             confirmButton = {
                 TextButton(onClick = { showQualityDialog = false }) {
-                    Text("Fermer")
+                    Text(tr("Fermer"))
                 }
             }
         )
@@ -747,16 +754,21 @@ fun OrientFullscreenVideoPlayer(
     if (showAudioDialog) {
         AlertDialog(
             onDismissRequest = { showAudioDialog = false },
-            title = { Text("Sélection de la Piste Audio") },
+            title = { Text(tr("Sélection de la Piste Audio")) },
             text = {
                 Column {
-                    availableAudioTracks.forEach { trackLabel ->
+                    if (availableAudioTracks.isEmpty()) Text(tr("Aucun choix pour cette vidéo"))
+                    availableAudioTracks.forEach { (trackLabel, track) ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
                                     selectedAudioLabel = trackLabel
+                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                        .buildUpon()
+                                        .setOverrideForType(track)
+                                        .build()
                                     showAudioDialog = false
                                 }
                                 .padding(vertical = 8.dp)
@@ -770,7 +782,7 @@ fun OrientFullscreenVideoPlayer(
             },
             confirmButton = {
                 TextButton(onClick = { showAudioDialog = false }) {
-                    Text("Fermer")
+                    Text(tr("Fermer"))
                 }
             }
         )
@@ -780,20 +792,21 @@ fun OrientFullscreenVideoPlayer(
     if (showSubtitleDialog) {
         AlertDialog(
             onDismissRequest = { showSubtitleDialog = false },
-            title = { Text("Sous-titres (DVB / WebVTT / SRT)") },
+            title = { Text(tr("Sous-titres (DVB / WebVTT / SRT)")) },
             text = {
                 Column {
-                    availableSubtitles.forEach { subLabel ->
+                    if (availableSubtitles.isEmpty()) Text(tr("Aucun choix pour cette vidéo"))
+                    (listOf("Désactivés") + availableSubtitles.keys).forEach { subLabel ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
                                     selectedSubtitleLabel = subLabel
-                                    val disableText = subLabel == "Désactivés"
                                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                         .buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, disableText)
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subLabel == "Désactivés")
+                                        .apply { availableSubtitles[subLabel]?.let { setOverrideForType(it) } }
                                         .build()
                                     showSubtitleDialog = false
                                 }
@@ -801,14 +814,14 @@ fun OrientFullscreenVideoPlayer(
                         ) {
                             RadioButton(selected = selectedSubtitleLabel == subLabel, onClick = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(subLabel)
+                            Text(tr(subLabel))
                         }
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { showSubtitleDialog = false }) {
-                    Text("Fermer")
+                    Text(tr("Fermer"))
                 }
             }
         )
@@ -896,7 +909,7 @@ fun OrientMiniPlayerPreview(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomStart)
-                .background(Brush.horizontalGradient(listOf(Color(0xE62A0E6B), Color.Transparent)))
+                .background(Brush.horizontalGradient(listOf(PromoEnd.copy(alpha = 0.9f), Color.Transparent)))
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Text(

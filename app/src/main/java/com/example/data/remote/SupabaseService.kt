@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.core.i18n.tr
 import com.example.BuildConfig
 import com.example.core.security.DeviceIdentity
 import com.example.data.local.PlaylistConfigEntity
@@ -76,7 +77,7 @@ object SupabaseService {
         if (!response.optBoolean("ok")) {
             val error = response.optString("error")
             return if (error == "mac_conflict") CloudSyncResult.MacConflict
-            else CloudSyncResult.Failure("Réponse du serveur : $error")
+            else CloudSyncResult.Failure(tr("Réponse du serveur : %1", error))
         }
         val device = response.optJSONObject("device") ?: return CloudSyncResult.Failure("Réponse du serveur illisible")
         val playlists = response.optJSONArray("playlists")?.let { array ->

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.core.i18n.tr
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -102,7 +103,7 @@ fun SettingsScreen(
                         Icon(Icons.Default.Language, contentDescription = null, tint = OrientTurquoise)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Langue de l'Interface",
+                            text = tr("Langue de l'Interface"),
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
@@ -131,7 +132,7 @@ fun SettingsScreen(
                         Icon(Icons.Default.ColorLens, contentDescription = null, tint = OrientTurquoise)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Thème Graphique ORIENT PLAYER",
+                            text = tr("Thème Graphique ORIENT PLAYER"),
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
@@ -143,7 +144,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = currentTheme == style,
                                 onClick = { onSelectTheme(style) },
-                                label = { Text(style.label) },
+                                label = { Text(tr(style.label)) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = OrientElectricBlue,
                                     selectedLabelColor = Color.White,
@@ -174,13 +175,13 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Mise à jour automatique des Playlists & EPG",
+                                text = tr("Mise à jour automatique des Playlists & EPG"),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Actualise automatiquement les flux M3U, Xtream Codes et Stalker Portal au démarrage",
+                                text = tr("Actualise automatiquement les flux M3U, Xtream Codes et Stalker Portal au démarrage"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = OrientTextSecondary
                             )
@@ -198,7 +199,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Forcer la synchronisation des Playlists & EPG")
+                        Text(tr("Forcer la synchronisation des Playlists & EPG"))
                     }
                 }
             }
@@ -224,13 +225,13 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "Contrôle Parental (PIN Sécurisé)",
+                                    text = tr("Contrôle Parental (PIN Sécurisé)"),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Verrouille les contenus adultes. Saisissez le code actuel (0000 par défaut) avant toute modification.",
+                                    text = tr("Verrouille les contenus adultes. Saisissez le code actuel (0000 par défaut) avant toute modification."),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = OrientTextSecondary
                                 )
@@ -251,8 +252,8 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        PinField(currentPinInput, "Code PIN actuel") { currentPinInput = it }
-                        PinField(newPinInput, "Nouveau code") { newPinInput = it }
+                        PinField(currentPinInput, tr("Code PIN actuel")) { currentPinInput = it }
+                        PinField(newPinInput, tr("Nouveau code")) { newPinInput = it }
                         Button(
                             onClick = {
                                 onUpdateParental(parentalEnabled, currentPinInput, newPinInput)
@@ -262,7 +263,7 @@ fun SettingsScreen(
                             enabled = currentPinInput.length == 4 && newPinInput.length == 4,
                             colors = ButtonDefaults.buttonColors(containerColor = OrientElectricBlue)
                         ) {
-                            Text("Enregistrer PIN")
+                            Text(tr("Enregistrer PIN"))
                         }
                     }
                 }
@@ -286,13 +287,13 @@ fun SettingsScreen(
                     ) {
                         Column {
                             Text(
-                                text = "Gestion du Cache Vidéo & EPG",
+                                text = tr("Gestion du Cache Vidéo & EPG"),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Taille actuelle du cache : $cacheSizeLabel",
+                                text = tr("Taille actuelle du cache : %1", tr(cacheSizeLabel)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = OrientTurquoise
                             )
@@ -304,7 +305,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.CleaningServices, contentDescription = null, tint = OrientTurquoise)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Vider le Cache", color = Color.White)
+                            Text(tr("Vider le Cache"), color = Color.White)
                         }
                     }
 
@@ -316,7 +317,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.RestartAlt, contentDescription = null, tint = OrientCoralRed)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Effacer les playlists et le contenu", color = OrientCoralRed)
+                        Text(tr("Effacer les playlists et le contenu"), color = OrientCoralRed)
                     }
                 }
             }
@@ -339,7 +340,7 @@ fun SettingsScreen(
                         Icon(Icons.Default.Info, contentDescription = null, tint = OrientTurquoise)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Informations Système ORIENT PLAYER",
+                            text = tr("Informations Système ORIENT PLAYER"),
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
@@ -347,24 +348,24 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Adresse MAC Virtuelle : ${identity.virtualMac}",
+                        text = tr("Adresse MAC Virtuelle : %1", identity.virtualMac),
                         fontFamily = JetBrainsMonoFontFamily,
                         style = MaterialTheme.typography.bodyMedium,
                         color = OrientTurquoise
                     )
                     Text(
-                        text = "Code d'Activation : ${identity.activationCode}  •  Clé Appareil : ${identity.deviceKey}",
+                        text = tr("Code d'Activation : %1  •  Clé Appareil : %2", identity.activationCode, identity.deviceKey),
                         fontFamily = JetBrainsMonoFontFamily,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White
                     )
                     Text(
-                        text = "Plateforme : ${identity.deviceType} (${identity.deviceModel}) • Moteur : AndroidX Media3 1.5.1",
+                        text = tr("Plateforme : %1 (%2) • Moteur : AndroidX Media3 1.5.1", identity.deviceType, identity.deviceModel),
                         style = MaterialTheme.typography.bodySmall,
                         color = OrientTextSecondary
                     )
                     Text(
-                        text = "Backend : $serverStatus",
+                        text = tr("Serveur : %1", tr(serverStatus)),
                         style = MaterialTheme.typography.bodySmall,
                         color = OrientTurquoise
                     )
@@ -376,9 +377,9 @@ fun SettingsScreen(
     if (showResetConfirm) {
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
-            title = { Text("Réinitialiser ORIENT PLAYER ?") },
+            title = { Text(tr("Réinitialiser ORIENT PLAYER ?")) },
             text = {
-                Text("Les chaînes, films, favoris et playlists de cet appareil seront effacés. L'adresse MAC et l'abonnement sont conservés, et les playlists enregistrées sur le serveur seront récupérées de nouveau.")
+                Text(tr("Les chaînes, films, favoris et playlists de cet appareil seront effacés. L'adresse MAC et l'abonnement sont conservés, et les playlists enregistrées sur le serveur seront récupérées de nouveau."))
             },
             confirmButton = {
                 Button(
@@ -388,12 +389,12 @@ fun SettingsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = OrientCoralRed)
                 ) {
-                    Text("Confirmer la Réinitialisation")
+                    Text(tr("Confirmer la Réinitialisation"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showResetConfirm = false }) {
-                    Text("Annuler")
+                    Text(tr("Annuler"))
                 }
             }
         )
