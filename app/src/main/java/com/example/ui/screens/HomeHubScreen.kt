@@ -11,6 +11,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import com.example.core.i18n.AppText
 import com.example.ui.theme.Blue
@@ -155,6 +156,8 @@ fun HomeHubScreen(
     }
 
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Téléphone : textes réduits pour garder une ligne et laisser leur hauteur aux affiches.
+    val narrow = LocalConfiguration.current.screenWidthDp < 860
     val firstCard = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstCard.requestFocus() } }
 
@@ -349,14 +352,17 @@ fun HomeHubScreen(
                     Text(
                         text = tr("Le meilleur du divertissement"),
                         color = Color.White,
-                        fontSize = 22.sp,
+                        fontSize = if (narrow) 17.sp else 22.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = tr("Films • Séries • TV en direct • Radios"),
                         color = OrientTextSecondary,
-                        fontSize = 13.sp,
+                        fontSize = if (narrow) 11.sp else 13.sp,
+                        maxLines = 1,
                         fontWeight = FontWeight.Normal
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -372,7 +378,7 @@ fun HomeHubScreen(
                 if (activePlaylistName != null) {
                     PillButton(
                         activePlaylistName, Icons.AutoMirrored.Filled.PlaylistPlay, primary = false,
-                        modifier = Modifier.widthIn(max = 230.dp).testTag("home_choose_playlist"), onClick = onChoosePlaylist
+                        modifier = Modifier.widthIn(max = if (narrow) 170.dp else 230.dp).testTag("home_choose_playlist"), onClick = onChoosePlaylist
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                 }
@@ -441,15 +447,15 @@ fun HomeHubScreen(
                             modifier = Modifier
                                 .align(AbsoluteAlignment.TopLeft)
                                 .padding(top = 61.dp)
-                                .fillMaxWidth(0.84f)
-                                .absolutePadding(left = 13.dp)
+                                .fillMaxWidth(0.88f)
+                                .absolutePadding(left = if (narrow) 9.dp else 13.dp)
                         ) {
                             Text(
-                                tr(card.title), color = Color.White, fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold,
+                                tr(card.title), color = Color.White, fontSize = if (narrow) 11.5.sp else 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Left, modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                tr(card.subtitle), color = Color.White.copy(alpha = 0.85f), fontSize = 9.sp, lineHeight = 12.sp,
+                                tr(card.subtitle), color = Color.White.copy(alpha = 0.85f), fontSize = if (narrow) 7.5.sp else 9.sp, lineHeight = 12.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Left, modifier = Modifier.fillMaxWidth()
                             )
                         }
