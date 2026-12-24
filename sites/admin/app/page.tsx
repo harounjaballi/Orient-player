@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Accounts from './Accounts'
 import Devices from './Devices'
 import Login from './Login'
+import MfaCode from './MfaCode'
 import MyAccount from './MyAccount'
 import Points from './Points'
 import { Act, Admin, dateTime, errorText, Panel, PLANS, points, ROLES, supabase } from './shared'
@@ -31,10 +32,14 @@ function Dashboard() {
   const [admin, setAdmin] = useState<Admin | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [codeNeeded, setCodeNeeded] = useState(false)
   const [tab, setTab] = useState<Tab>('devices')
 
   const load = useCallback(async () => {
     const { data: panel, error } = await supabase.rpc('panel_overview')
+    // La base refuse un mot de passe seul quand la double authentification est activée.
+    setCodeNeeded(error?.message === 'mfa_required')
+    if (error?.message === 'mfa_required') return
     if (error) {
       setData(null)
       setNotice({ ok: false, text: error.code === '42501' ? 'Ce compte est suspendu ou n’a pas accès au panneau. Contactez votre revendeur.' : 'Données indisponibles. Réessayez plus tard.' })
@@ -60,6 +65,8 @@ function Dashboard() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
     return ok
   }
+
+  if (codeNeeded) return <MfaCode onDone={load} />
 
   const role = data?.me.role
   const tabs: [Tab, string, boolean][] = [
