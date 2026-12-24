@@ -37,7 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 enum class OrientThemeStyle(val label: String, val palette: OrientPalette) {
-    MIDNIGHT_BLUE("Bleu Nuit & Noir Haute-Contraste (Défaut)", OrientPalette.Midnight),
+    MIDNIGHT_BLUE("Bleu nuit doux (Défaut)", OrientPalette.Midnight),
     AMOLED_BLACK("Noir Absolu AMOLED & Turquoise", OrientPalette.Amoled),
     CYBER_TURQUOISE("Océan Électrique & Cyan", OrientPalette.Ocean)
 }

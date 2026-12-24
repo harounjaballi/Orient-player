@@ -140,7 +140,7 @@ internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
     "Radios (%1)" to ("Radio (%1)" to "الراديو (%1)"),
     "Langue de l'Interface" to ("Interface language" to "لغة الواجهة"),
     "Thème Graphique ORIENT PLAYER" to ("ORIENT PLAYER theme" to "مظهر ORIENT PLAYER"),
-    "Bleu Nuit & Noir Haute-Contraste (Défaut)" to ("Midnight blue & violet (default)" to "أزرق ليلي وبنفسجي (افتراضي)"),
+    "Bleu nuit doux (Défaut)" to ("Soft midnight blue (Default)" to "أزرق ليلي هادئ (افتراضي)"),
     "Noir Absolu AMOLED & Turquoise" to ("AMOLED black & turquoise" to "أسود AMOLED وفيروزي"),
     "Océan Électrique & Cyan" to ("Ocean & cyan" to "محيطي وسماوي"),
     "Mise à jour automatique des Playlists & EPG" to ("Automatic playlist & guide updates" to "تحديث تلقائي للقوائم ودليل البرامج"),

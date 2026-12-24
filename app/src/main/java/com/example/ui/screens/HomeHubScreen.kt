@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import com.example.core.i18n.AppText
+import com.example.ui.theme.OrientColors
 import com.example.ui.theme.Blue
 import com.example.core.i18n.tr
 import androidx.annotation.DrawableRes
@@ -191,6 +192,7 @@ fun HomeHubScreen(
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_orient_hero_cinema),
+                colorFilter = OrientColors.palette.artFilter,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -438,6 +440,7 @@ fun HomeHubScreen(
                     ) {
                         Image(
                             painter = painterResource(id = card.artworkRes),
+                            colorFilter = OrientColors.palette.artFilter,
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
                             modifier = Modifier.fillMaxSize()
