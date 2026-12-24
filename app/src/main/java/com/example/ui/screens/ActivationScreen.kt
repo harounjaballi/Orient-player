@@ -113,7 +113,7 @@ fun ActivationScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BrandName(if (compact) 22.sp else 28.sp)
                 Spacer(modifier = Modifier.weight(1f))
-                Label("Version ${BuildConfig.VERSION_NAME}", 12.sp, color = SoftText)
+                Label(tr("Version %1", BuildConfig.VERSION_NAME), 12.sp, color = SoftText)
             }
 
             Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {

@@ -320,6 +320,7 @@ internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
     "Aucun choix pour cette vidéo" to ("No choice for this video" to "لا خيارات لهذا الفيديو"),
     "Saison %1" to ("Season %1" to "الموسم %1"),
     "Cette playlist ne contient ni film ni série" to ("This playlist has no movies or series" to "لا تحتوي هذه القائمة على أفلام أو مسلسلات"),
+    "Version %1" to ("Version %1" to "الإصدار %1"),
     "Affichée" to ("Showing" to "معروضة"),
     "Playlist affichée : %1" to ("Now showing: %1" to "القائمة المعروضة: %1"),
 )

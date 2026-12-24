@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.BuildConfig
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import com.example.core.i18n.tr
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -108,6 +111,8 @@ fun SettingsScreen(
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Text(tr("Version %1", BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodySmall, color = OrientTextSecondary)
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -139,7 +144,8 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OrientThemeStyle.entries.forEach { style ->
                             FilterChip(
                                 selected = currentTheme == style,
