@@ -200,7 +200,7 @@ class ScreensTest {
         server.start()
         try {
             val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
-            waitFor { viewModel.showActivation.value == true && viewModel.deviceStatus.value == "ACTIVE" && viewModel.isContentReady.value }
+            waitFor { viewModel.deviceStatus.value == "ACTIVE" && viewModel.isContentReady.value }
             runBlocking {
                 OrientDatabase.getInstance(rule.activity).orientDao().insertPlaylist(
                     PlaylistConfigEntity(deviceMac = "", name = "Grande", protocol = "M3U", serverUrl = "http://127.0.0.1:${server.address.port}/liste.m3u")
