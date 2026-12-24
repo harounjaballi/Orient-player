@@ -364,7 +364,7 @@ private fun CategoryRow(category: OrientCategory, selected: Boolean, defaultIcon
             .padding(horizontal = 11.dp, vertical = 9.dp)
             .testTag("category_${category.name}")
     ) {
-        Icon(icon, contentDescription = null, tint = if (selected) Color.White else tint, modifier = Modifier.size(21.dp))
+        Icon(icon, contentDescription = null, tint = if (selected && tint != FolderYellow) Color.White else tint, modifier = Modifier.size(21.dp))
         Spacer(modifier = Modifier.width(11.dp))
         Label(tr(category.name), 13.sp, if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
         Spacer(modifier = Modifier.width(5.dp))
@@ -372,6 +372,9 @@ private fun CategoryRow(category: OrientCategory, selected: Boolean, defaultIcon
         if (selected) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(16.dp))
     }
 }
+
+/** Dossier d'un bouquet, jaune même quand il est choisi. */
+private val FolderYellow = Color(0xFFFFD23F)
 
 private fun categoryIcon(category: String, defaultIcon: ImageVector): Pair<ImageVector, Color> {
     val name = category.lowercase()
@@ -389,6 +392,7 @@ private fun categoryIcon(category: String, defaultIcon: ImageVector): Pair<Image
         has("musi", "radio", "موسيق") -> Icons.Default.MusicNote to VioletLight
         has("seri", "séri", "مسلسل") -> Icons.Default.VideoLibrary to Color(0xFFC9D4FF)
         has("world", "monde", "inter") -> Icons.Default.Public to VioletLight
+        defaultIcon == Icons.Default.Folder -> defaultIcon to FolderYellow
         else -> defaultIcon to FolderBlue
     }
 }
