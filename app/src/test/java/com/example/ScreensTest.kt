@@ -215,8 +215,8 @@ class ScreensTest {
 
             val start = System.currentTimeMillis()
             send.countDown()
-            rule.waitUntil(60_000) { viewModel.isContentReady.value }
-            println("Playlist de 22 446 lignes prête en ${System.currentTimeMillis() - start} ms")
+            waitFor(60_000) { viewModel.isContentReady.value }
+            java.io.File("build/duree.txt").writeText("Playlist de 22 446 lignes prête en ${System.currentTimeMillis() - start} ms")
             assertEquals(14_446, viewModel.channels.value.size)
             assertEquals(8_000, viewModel.movies.value.size)
             rule.waitForIdle()
@@ -356,8 +356,8 @@ class ScreensTest {
         }
     }
 
-    private fun waitFor(condition: () -> Boolean) {
-        val limit = System.currentTimeMillis() + 20_000
+    private fun waitFor(timeoutMs: Long = 20_000, condition: () -> Boolean) {
+        val limit = System.currentTimeMillis() + timeoutMs
         while (!condition()) {
             check(System.currentTimeMillis() < limit) { "Délai dépassé" }
             shadowOf(Looper.getMainLooper()).idle()

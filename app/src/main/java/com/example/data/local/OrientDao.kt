@@ -7,6 +7,8 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.map
 
 @Dao
 interface OrientDao {
@@ -110,8 +112,18 @@ interface OrientDao {
     }
 
     // --- CHAÎNES ---
-    @Query("SELECT * FROM live_channels ORDER BY playlistId ASC, channelNumber ASC")
-    fun observeAllChannels(): Flow<List<LiveChannelEntity>>
+    /** Émet à chaque écriture dans la table. */
+    @Query("SELECT COUNT(*) FROM live_channels")
+    fun observeChannelsChanges(): Flow<Int>
+
+    @Query("SELECT * FROM live_channels WHERE id > :after ORDER BY id ASC LIMIT :count")
+    suspend fun getChannelsPage(after: Long, count: Int): List<LiveChannelEntity>
+
+    @Transaction
+    suspend fun getAllChannels(): List<LiveChannelEntity> = readByPages({ after, count -> getChannelsPage(after, count) }, { it.id })
+        .sortedWith(compareBy({ it.playlistId }, { it.channelNumber }))
+
+    fun observeAllChannels(): Flow<List<LiveChannelEntity>> = observeChannelsChanges().conflate().map { getAllChannels() }
 
     @Query("SELECT * FROM live_channels WHERE playlistId = :playlistId")
     suspend fun getChannelsByPlaylist(playlistId: Long): List<LiveChannelEntity>
@@ -129,8 +141,17 @@ interface OrientDao {
     suspend fun deleteChannelsByPlaylist(playlistId: Long)
 
     // --- FILMS ---
-    @Query("SELECT * FROM vod_movies ORDER BY id ASC")
-    fun observeAllMovies(): Flow<List<VodMovieEntity>>
+    /** Émet à chaque écriture dans la table. */
+    @Query("SELECT COUNT(*) FROM vod_movies")
+    fun observeMoviesChanges(): Flow<Int>
+
+    @Query("SELECT * FROM vod_movies WHERE id > :after ORDER BY id ASC LIMIT :count")
+    suspend fun getMoviesPage(after: Long, count: Int): List<VodMovieEntity>
+
+    @Transaction
+    suspend fun getAllMovies(): List<VodMovieEntity> = readByPages({ after, count -> getMoviesPage(after, count) }, { it.id })
+
+    fun observeAllMovies(): Flow<List<VodMovieEntity>> = observeMoviesChanges().conflate().map { getAllMovies() }
 
     @Query("SELECT * FROM vod_movies WHERE playlistId = :playlistId")
     suspend fun getMoviesByPlaylist(playlistId: Long): List<VodMovieEntity>
@@ -148,8 +169,17 @@ interface OrientDao {
     suspend fun deleteMoviesByPlaylist(playlistId: Long)
 
     // --- SÉRIES ET ÉPISODES ---
-    @Query("SELECT * FROM series ORDER BY id ASC")
-    fun observeAllSeries(): Flow<List<SeriesEntity>>
+    /** Émet à chaque écriture dans la table. */
+    @Query("SELECT COUNT(*) FROM series")
+    fun observeSeriesChanges(): Flow<Int>
+
+    @Query("SELECT * FROM series WHERE id > :after ORDER BY id ASC LIMIT :count")
+    suspend fun getSeriesPage(after: Long, count: Int): List<SeriesEntity>
+
+    @Transaction
+    suspend fun getAllSeries(): List<SeriesEntity> = readByPages({ after, count -> getSeriesPage(after, count) }, { it.id })
+
+    fun observeAllSeries(): Flow<List<SeriesEntity>> = observeSeriesChanges().conflate().map { getAllSeries() }
 
     @Query("SELECT * FROM series WHERE playlistId = :playlistId")
     suspend fun getSeriesByPlaylist(playlistId: Long): List<SeriesEntity>
@@ -206,6 +236,7 @@ interface OrientDao {
     suspend fun updateSeriesLastWatched(seriesId: Long, episodeId: Long, timestamp: Long)
 
     // --- GUIDE TV ---
+    @Transaction
     @Query("SELECT * FROM epg_programs WHERE endMillis > :from AND startMillis < :to ORDER BY startMillis ASC")
     fun observeEpgBetween(from: Long, to: Long): Flow<List<EpgProgramEntity>>
 
@@ -252,4 +283,21 @@ interface OrientDao {
 
     @Query("DELETE FROM playlists")
     suspend fun clearPlaylists()
+}
+
+private const val PAGE_SIZE = 1_000
+
+/**
+ * Lit une grande table page par page. Une seule requête de plusieurs mégaoctets serait relancée depuis le début
+ * tous les 2 Mo, et échouerait si la playlist était remplacée pendant la lecture.
+ */
+private suspend fun <T> readByPages(page: suspend (after: Long, count: Int) -> List<T>, idOf: (T) -> Long): List<T> {
+    val all = ArrayList<T>()
+    var after = Long.MIN_VALUE
+    while (true) {
+        val rows = page(after, PAGE_SIZE)
+        all.addAll(rows)
+        if (rows.size < PAGE_SIZE) return all
+        after = idOf(rows.last())
+    }
 }
