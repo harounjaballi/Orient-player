@@ -405,8 +405,6 @@ fun OrientFullscreenVideoPlayer(
     ) {
         VideoSurface(player, resizeMode, keepScreenOn = isPlaying || isBuffering, Modifier.fillMaxSize())
 
-        if (showChannelMenu && item.isLiveChannel) channelMenu { showChannelMenu = false }
-
         // Buffering / Reconnecting Indicator
         if (isBuffering) {
             Column(
@@ -466,6 +464,8 @@ fun OrientFullscreenVideoPlayer(
                 }
             }
         }
+
+        if (showChannelMenu && item.isLiveChannel) channelMenu { showChannelMenu = false }
 
         // Custom OSD Overlay Controls
         AnimatedVisibility(

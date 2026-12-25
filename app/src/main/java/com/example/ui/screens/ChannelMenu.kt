@@ -63,6 +63,11 @@ internal fun ChannelMenu(
             .background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.85f to Color.Black.copy(alpha = 0.6f), 1f to Color.Transparent))
             .onPreviewKeyEvent { event ->
                 val key = event.nativeKeyEvent
+                // Compose se servirait de Retour pour changer la sélection au lieu de fermer.
+                if (key.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (key.action == KeyEvent.ACTION_UP) onClose()
+                    return@onPreviewKeyEvent true
+                }
                 if (isReady || key.keyCode != KeyEvent.KEYCODE_DPAD_CENTER && key.keyCode != KeyEvent.KEYCODE_ENTER) return@onPreviewKeyEvent false
                 val isNewPress = key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0
                 if (isNewPress || key.action == KeyEvent.ACTION_UP) isReady = true

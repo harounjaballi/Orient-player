@@ -110,7 +110,7 @@ class ScreensTest {
 
     /** En plein écran, OK ouvre les bouquets et les chaînes sans arrêter l'image. */
     @Test
-    fun okOuvreLesChainesPendantLaLecture() {
+    fun laToucheOkOuvreLesChaines() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
         entrer(viewModel)
