@@ -1,0 +1,33 @@
+name: Captures du site
+on:
+  push:
+    branches: [captures-tmp]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2 -Drobolectric.dependency.repo.id=google-mirror
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
+      - run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=A"
+          gradle --no-configuration-cache :app:testDebugUnitTest
+      - if: always()
+        run: |
+          pip install -q pillow
+          python3 - <<'E'
+          import glob,io,base64,os
+          from PIL import Image
+          for f in ['app/build/captures/'+c+'.png' for c in ('catalogue_live_tv','menu_chaines',) if os.path.exists('app/build/captures/'+c+'.png')]:
+              b=io.BytesIO(); Image.open(f).convert('RGB').save(b,'WEBP',quality=88); d=base64.b64encode(b.getvalue()).decode(); n=os.path.basename(f)[:-4]
+              for i in range(0,len(d),4000): print(f'IMG:{n}:{d[i:i+4000]}')
+          if os.path.exists('app/build/duree.txt'): print('DUREE', open('app/build/duree.txt').read())
+          E
