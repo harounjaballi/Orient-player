@@ -115,6 +115,18 @@ class PlaylistImportTest {
         assertEquals(listOf("« Test » : 3 chaînes, 1 films, 1 séries"), results.flatten())
     }
 
+    /** Les bouquets suivent la liste du fournisseur, même si les chaînes sont numérotées autrement. */
+    @Test
+    fun lesBouquetsGardentLOrdreDuFournisseur(): Unit = runBlocking {
+        fun channel(number: Int, category: String, rank: Int) =
+            com.example.data.local.LiveChannelEntity(channelNumber = number, name = "$number", category = category, logoUrl = "", streamUrl = "", categoryRank = rank)
+        val catalog = com.example.ui.viewmodel.Catalog.of(
+            listOf(channel(1, "Sport", 2), channel(2, "Autres", Int.MAX_VALUE), channel(3, "France", 0), channel(4, "Sport", 2), channel(5, "Tunisie", 1)),
+            { it.category }, { it.categoryRank.toLong() }, { false }
+        )
+        assertEquals(listOf("France" to 1, "Tunisie" to 1, "Sport" to 2, "Autres" to 1), catalog.categoryCounts)
+    }
+
     /** Un favori ne relit que les favoris ; le reste de la liste garde les mêmes objets en mémoire. */
     @Test
     fun unFavoriNeRelitPasToutLeCatalogue(): Unit = runBlocking {
@@ -163,13 +175,13 @@ class PlaylistImportTest {
         addXtream()
         val movie = repository.allMovies.first().single().copy(isFavorite = true, resumePositionMs = 5, lastWatchedMillis = 9)
         val playlist = repository.allPlaylists.first().single()
-        fun open() = Room.databaseBuilder(context, OrientDatabase::class.java, "ancienne.db").addMigrations(OrientDatabase.MIGRATION_2_3).build()
+        fun open() = Room.databaseBuilder(context, OrientDatabase::class.java, "ancienne.db").addMigrations(OrientDatabase.MIGRATION_2_3, OrientDatabase.MIGRATION_3_4).build()
         open().apply { orientDao().insertPlaylist(playlist); orientDao().insertMovies(listOf(movie, movie.copy(id = 77, lastWatchedMillis = 0))); close() }
         SQLiteDatabase.openDatabase(context.getDatabasePath("ancienne.db").path, null, SQLiteDatabase.OPEN_READWRITE).use {
-            for (table in listOf("vod_movies", "series")) {
+            for (table in listOf("vod_movies", "series", "live_channels")) {
                 val sql = it.rawQuery("SELECT sql FROM sqlite_master WHERE name = '$table'", null).use { row -> row.moveToFirst(); row.getString(0) }
-                val old = sql.replace(Regex(", `watchCount` INTEGER NOT NULL DEFAULT 0"), "")
-                assertFalse("watchCount" in old)
+                val old = sql.replace(Regex(", `(watchCount|categoryRank)` INTEGER NOT NULL DEFAULT 0"), "")
+                assertFalse("watchCount" in old || "categoryRank" in old)
                 it.execSQL("ALTER TABLE $table RENAME TO copie")
                 it.execSQL(old)
                 val columns = it.rawQuery("SELECT * FROM $table", null).use { row -> row.columnNames.joinToString { name -> "`$name`" } }
@@ -181,7 +193,8 @@ class PlaylistImportTest {
         }
         val migrated = open()
         assertEquals(listOf(movie.copy(watchCount = 1), movie.copy(id = 77, lastWatchedMillis = 0)).sortedBy { it.id }, migrated.orientDao().observeAllMovies().first())
-        assertEquals(playlist, migrated.orientDao().observeAllPlaylists().first().single())
+        // Relue à la prochaine synchronisation, pour connaître l'ordre des bouquets.
+        assertEquals(playlist.copy(lastUpdatedMillis = 1), migrated.orientDao().observeAllPlaylists().first().single())
         migrated.close()
     }
 

@@ -17,18 +17,32 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 
 private const val SMALL_BUFFER_BYTES = 24 * 1024 * 1024
+private const val START_BUFFER_MS = 500
+private const val RESTART_BUFFER_MS = 2_000
+
+/** Débit supposé au premier démarrage. La valeur d'ExoPlayer dépend du pays et ferait commencer certaines chaînes en basse qualité. */
+private const val INITIAL_BITRATE = 10_000_000L
 
 /** Beaucoup de serveurs IPTV redirigent de http vers https (ou l'inverse), ce qu'ExoPlayer refuse par défaut. */
 @OptIn(UnstableApi::class)
 internal fun iptvPlayerBuilder(context: Context): ExoPlayer.Builder {
     val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    // Beaucoup de chaînes n'envoient jamais d'image IDR : sans cette option, ExoPlayer l'attendrait sans fin.
+    val extractors = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
     val builder = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors))
+        .setBandwidthMeter(DefaultBandwidthMeter.Builder(context).setInitialBitrateEstimate(INITIAL_BITRATE).build())
+    val buffer = DefaultLoadControl.Builder().setBufferDurationsMs(
+        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, START_BUFFER_MS, RESTART_BUFFER_MS
+    )
     // Par défaut, ExoPlayer peut garder plus de 130 Mo de vidéo d'avance : trop pour une petite box.
-    if (context.hasSmallMemory()) builder.setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(SMALL_BUFFER_BYTES).build())
-    return builder
+    if (context.hasSmallMemory()) buffer.setTargetBufferBytes(SMALL_BUFFER_BYTES)
+    return builder.setLoadControl(buffer.build())
 }
 
 /** Coupe l'image et le son quand l'app passe en arrière-plan, puis reprend au retour (au direct pour une chaîne). */

@@ -88,7 +88,9 @@ data class LiveChannelEntity(
     val isAdult: Boolean = false,
     val isFavorite: Boolean = false,
     val lastWatchedMillis: Long = 0L,
-    val remoteId: String = "" // stream_id Xtream
+    val remoteId: String = "", // stream_id Xtream
+    /** Place du bouquet dans la playlist du fournisseur. */
+    @ColumnInfo(defaultValue = "0") val categoryRank: Int = 0
 )
 
 @Entity(tableName = "vod_movies")
@@ -112,7 +114,9 @@ data class VodMovieEntity(
     val totalDurationMs: Long = 0L,
     val lastWatchedMillis: Long = 0L,
     val isAdult: Boolean = false,
-    @ColumnInfo(defaultValue = "0") val watchCount: Int = 0
+    @ColumnInfo(defaultValue = "0") val watchCount: Int = 0,
+    /** Place du bouquet dans la playlist du fournisseur. */
+    @ColumnInfo(defaultValue = "0") val categoryRank: Int = 0
 )
 
 @Entity(tableName = "series")
@@ -133,7 +137,9 @@ data class SeriesEntity(
     val lastWatchedMillis: Long = 0L,
     val remoteId: String = "", // series_id Xtream
     val isAdult: Boolean = false,
-    @ColumnInfo(defaultValue = "0") val watchCount: Int = 0
+    @ColumnInfo(defaultValue = "0") val watchCount: Int = 0,
+    /** Place du bouquet dans la playlist du fournisseur. */
+    @ColumnInfo(defaultValue = "0") val categoryRank: Int = 0
 )
 
 @Entity(tableName = "episodes", indices = [Index("seriesId")])

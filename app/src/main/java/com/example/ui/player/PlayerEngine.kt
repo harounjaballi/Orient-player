@@ -78,6 +78,7 @@ internal fun VideoSurface(player: Player, resizeMode: Int, keepScreenOn: Boolean
                 view.resizeMode = resizeMode
                 view.keepScreenOn = keepScreenOn
             },
+            onRelease = { view -> view.player = null },
             modifier = modifier
         )
     }

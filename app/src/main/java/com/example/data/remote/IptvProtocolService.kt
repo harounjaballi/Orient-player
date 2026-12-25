@@ -193,10 +193,17 @@ object IptvProtocolService {
                 }
             }
         }
+        // Films et séries gardent leur ancien numéro d'une mise à jour à l'autre : l'ordre du fichier est donc noté ici.
+        val movieRanks = HashMap<String, Int>()
+        val seriesRanks = HashMap<String, Int>()
         return ParsedPlaylistData(
-            channels, movies,
+            channels,
+            movies.map { it.copy(categoryRank = movieRanks.getOrPut(it.category) { movieRanks.size }) },
             series.values.map { (item, episodes) ->
-                item.copy(seasonsCount = episodes.map { it.seasonNumber }.distinct().size) to episodes
+                item.copy(
+                    seasonsCount = episodes.map { it.seasonNumber }.distinct().size,
+                    categoryRank = seriesRanks.getOrPut(item.category) { seriesRanks.size }
+                ) to episodes
             },
             epgUrl
         )
@@ -218,7 +225,7 @@ object IptvProtocolService {
         xtreamList(playlist, "get_live_streams") { index, item ->
             val streamId = item["stream_id"] ?: return@xtreamList
             val name = item["name"].orEmpty().ifBlank { "Chaîne $streamId" }
-            val category = liveCategories[item["category_id"]] ?: tr("Autres")
+            val (category, rank) = (liveCategories[item["category_id"]] ?: otherCategory).let { it.name to it.rank }
             channels.add(
                 LiveChannelEntity(
                     playlistId = playlist.id,
@@ -231,7 +238,8 @@ object IptvProtocolService {
                     hasCatchUp = item["tv_archive"] == "1",
                     catchUpDays = item["tv_archive_duration"]?.toIntOrNull() ?: 0,
                     isAdult = item["is_adult"] == "1" || isAdultLabel(category) || isAdultLabel(name),
-                    remoteId = streamId
+                    remoteId = streamId,
+                    categoryRank = rank
                 )
             )
         }
@@ -241,7 +249,7 @@ object IptvProtocolService {
         xtreamList(playlist, "get_vod_streams") { _, item ->
             val streamId = item["stream_id"] ?: return@xtreamList
             val name = item["name"].orEmpty().ifBlank { "Film $streamId" }
-            val category = movieCategories[item["category_id"]] ?: tr("Autres")
+            val (category, rank) = (movieCategories[item["category_id"]] ?: otherCategory).let { it.name to it.rank }
             val poster = item["stream_icon"].orEmpty()
             movies.add(
                 VodMovieEntity(
@@ -251,7 +259,8 @@ object IptvProtocolService {
                     genre = item["genre"].orEmpty().ifBlank { category },
                     rating = item["rating"]?.toDoubleOrNull() ?: 0.0,
                     durationMinutes = 0, director = "", cast = "", description = item["plot"].orEmpty(),
-                    isAdult = item["is_adult"] == "1" || isAdultLabel(category) || isAdultLabel(name)
+                    isAdult = item["is_adult"] == "1" || isAdultLabel(category) || isAdultLabel(name),
+                    categoryRank = rank
                 )
             )
         }
@@ -261,7 +270,7 @@ object IptvProtocolService {
         xtreamList(playlist, "get_series") { _, item ->
             val seriesId = item["series_id"] ?: return@xtreamList
             val name = item["name"].orEmpty().ifBlank { "Série $seriesId" }
-            val category = seriesCategories[item["category_id"]] ?: tr("Autres")
+            val (category, rank) = (seriesCategories[item["category_id"]] ?: otherCategory).let { it.name to it.rank }
             val cover = item["cover"].orEmpty()
             series.add(
                 SeriesEntity(
@@ -270,7 +279,8 @@ object IptvProtocolService {
                     genre = item["genre"].orEmpty().ifBlank { category },
                     rating = item["rating"]?.toDoubleOrNull() ?: 0.0,
                     seasonsCount = 0, description = item["plot"].orEmpty(), remoteId = seriesId,
-                    isAdult = isAdultLabel(category) || isAdultLabel(name)
+                    isAdult = isAdultLabel(category) || isAdultLabel(name),
+                    categoryRank = rank
                 ) to emptyList()
             )
         }
@@ -316,10 +326,14 @@ object IptvProtocolService {
         }
     }
 
-    private fun xtreamCategories(playlist: PlaylistConfigEntity, action: String): Map<String?, String> {
-        val categories = HashMap<String?, String>()
+    private class Category(val name: String, val rank: Int)
+
+    private val otherCategory get() = Category(tr("Autres"), Int.MAX_VALUE)
+
+    private fun xtreamCategories(playlist: PlaylistConfigEntity, action: String): Map<String?, Category> {
+        val categories = HashMap<String?, Category>()
         xtreamList(playlist, action) { _, item ->
-            categories[item["category_id"]] = item["category_name"].orEmpty().ifBlank { tr("Autres") }
+            categories[item["category_id"]] = Category(item["category_name"].orEmpty().ifBlank { tr("Autres") }, categories.size)
         }
         return categories
     }
@@ -458,7 +472,7 @@ object IptvProtocolService {
         if (token.isEmpty()) throw Exception(tr("Portail Stalker : MAC %1 refusée", playlist.stalkerMac))
         headers["Authorization"] = "Bearer $token"
 
-        val genres = HashMap<String?, String>()
+        val genres = LinkedHashMap<String?, String>()
         val censoredGenres = HashSet<String?>()
         try {
             get("$endpoint?type=itv&action=get_genres&JsHttpRequest=1-xml", headers) { response ->
@@ -473,6 +487,7 @@ object IptvProtocolService {
             // Les catégories sont facultatives : les chaînes restent utilisables sans elles.
         }
 
+        val genreRanks = genres.keys.withIndex().associate { (rank, id) -> id to rank }
         val channels = ArrayList<LiveChannelEntity>()
         get("$endpoint?type=itv&action=get_all_channels&JsHttpRequest=1-xml", headers) { response ->
             response.body?.charStream()?.let { reader ->
@@ -491,6 +506,7 @@ object IptvProtocolService {
                             logoUrl = item["logo"].orEmpty().takeIf { it.startsWith("http") }.orEmpty(),
                             streamUrl = url,
                             epgChannelId = item["xmltv_id"].orEmpty(),
+                            categoryRank = genreRanks[genreId] ?: Int.MAX_VALUE,
                             isAdult = item["censored"] == "1" || genreId in censoredGenres ||
                                 isAdultLabel(category) || isAdultLabel(name)
                         )

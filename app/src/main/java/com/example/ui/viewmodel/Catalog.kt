@@ -16,11 +16,13 @@ class Catalog<T> private constructor(
         fun <T> empty() = Catalog<T>(emptyList(), emptyList(), emptyList(), emptyMap())
 
         /** [recentRank] vaut 0 pour un élément qui n'a pas été regardé. */
-        fun <T> of(all: List<T>, category: (T) -> String, isFavorite: (T) -> Boolean, recentRank: (T) -> Long = { 0L }) = Catalog(
+        fun <T> of(all: List<T>, category: (T) -> String, categoryRank: (T) -> Long, isFavorite: (T) -> Boolean, recentRank: (T) -> Long = { 0L }) = Catalog(
             all,
             all.filter(isFavorite),
             all.filter { recentRank(it) > 0L }.sortedByDescending(recentRank),
-            all.groupBy(category)
+            // Même ordre des bouquets que chez le fournisseur ; à égalité, ordre de la liste.
+            all.groupBy(category).map { (name, items) -> Triple(items.minOf(categoryRank), name, items) }
+                .sortedBy { it.first }.associateTo(LinkedHashMap()) { it.second to it.third }
         )
     }
 }
