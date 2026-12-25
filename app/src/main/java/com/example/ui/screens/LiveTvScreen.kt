@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import com.example.ui.theme.usesRemote
 import com.example.ui.theme.VioletLight
@@ -343,6 +344,7 @@ internal fun ChannelRow(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var focused by remember { mutableStateOf(false) }
     Column(modifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -355,15 +357,23 @@ internal fun ChannelRow(
                         .border(2.dp, SelectedBorder, PanelShape)
                     else Modifier
                 )
+                .onFocusChanged { focused = it.hasFocus }
                 .tvClickable(PanelShape, onClick = onClick)
-                .padding(start = 10.dp, end = 3.dp, top = 4.dp, bottom = 4.dp)
+                .padding(start = 7.dp, end = 3.dp, top = 4.dp, bottom = 4.dp)
                 .testTag("live_channel_card_${channel.channelNumber}")
         ) {
-            Label(String.format(Locale.ROOT, "%03d", channel.channelNumber), 12.sp, FontWeight.Medium)
-            Spacer(modifier = Modifier.width(9.dp))
+            Label(String.format(Locale.ROOT, "%03d", channel.channelNumber), 11.sp, FontWeight.Medium)
+            Spacer(modifier = Modifier.width(4.dp))
             ChannelLogo(channel, width = 40.dp, height = 26.dp)
-            Spacer(modifier = Modifier.width(9.dp))
-            Label(channel.name, 12.sp, if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(5.dp))
+            ScrollingLabel(
+                text = channel.name,
+                size = 11.sp,
+                weight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                // À la télécommande, la chaîne sous la sélection ; au doigt, la chaîne choisie.
+                scrolls = if (usesRemote()) focused else selected,
+                modifier = Modifier.weight(1f)
+            )
             if (locked) Icon(Icons.Default.Lock, tr("Verrouillée"), tint = OrientCoralRed, modifier = Modifier.size(16.dp))
             if (selected) Icon(Icons.Default.PlayArrow, null, tint = VioletLight, modifier = Modifier.size(22.dp))
             Box(
