@@ -1,11 +1,14 @@
 package com.example.ui.player
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 
 private const val ZAP_DELAY_MS = 350L
 private const val FAST_ZAP_MS = 700L
+private const val HANDOVER_MS = 400L
 
 /**
  * Format des chaînes Xtream. Le flux continu (.ts) démarre plus vite que le HLS (.m3u8), qui attend plusieurs
@@ -86,9 +89,15 @@ internal object LiveSession {
         return PlayerLease(lease.player, adopted = true)
     }
 
-    /** Libère le lecteur, sauf si un autre écran vient de le reprendre. */
+    /** Libère le lecteur, sauf si un autre écran le reprend : l'aperçu s'affiche un instant après la fin du plein écran. */
     fun release(lease: PlayerLease) {
-        if (current === lease) current = null
-        if (!lease.taken) lease.player.release()
+        if (lease.taken) return
+        if (current !== lease || lease.player is VlcPlayer) return lease.player.release()
+        lease.player.volume = 0f
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (lease.taken) return@postDelayed
+            if (current === lease) current = null
+            lease.player.release()
+        }, HANDOVER_MS)
     }
 }
