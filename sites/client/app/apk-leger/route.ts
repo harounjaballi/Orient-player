@@ -1,4 +1,4 @@
-/** APK sans les bibliothèques 64 bits : deux fois plus petit, pour les anciennes box et télés. */
+/** L'ancienne version légère n'existe plus : son adresse donne l'APK unique. */
 export function GET() {
-  return Response.redirect('https://github.com/harounjaballi/Orient-player/releases/latest/download/OrientPlayer-leger.apk', 302)
+  return Response.redirect('https://github.com/harounjaballi/Orient-player/releases/latest/download/OrientPlayer.apk', 302)
 }

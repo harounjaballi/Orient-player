@@ -81,15 +81,6 @@ android {
       excludes += listOf("lib/x86/libvlc*.so", "lib/x86_64/libvlc*.so", "lib/x86/libc++_shared.so", "lib/x86_64/libc++_shared.so")
     }
   }
-  // En plus de l'APK complet, un APK léger pour les box et télés qui ont peu de place (processeurs ARM 32 bits).
-  splits {
-    abi {
-      isEnable = true
-      reset()
-      include("armeabi-v7a")
-      isUniversalApk = true
-    }
-  }
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
