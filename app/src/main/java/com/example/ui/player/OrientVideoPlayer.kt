@@ -106,8 +106,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-private const val ZAP_DELAY_MS = 350L
-
 @OptIn(UnstableApi::class)
 @Composable
 fun OrientFullscreenVideoPlayer(
@@ -145,9 +143,14 @@ fun OrientFullscreenVideoPlayer(
     // Position à reprendre quand on change de lecteur au milieu d'une vidéo.
     var switchPositionMs by remember(item.streamUrl) { mutableLongStateOf(-1L) }
     val isLive by rememberUpdatedState(item.isLiveChannel)
-    val player = remember(context, useVlc) {
-        PlayerEngines.create(context, useVlc) { isLive }.apply { playWhenReady = true }
+    val lease = remember(context, useVlc) {
+        val create = { PlayerEngines.create(context, useVlc) { isLive } }
+        if (item.isLiveChannel && !useVlc) LiveSession.takeOrCreate(item.streamUrl, create) else PlayerLease(create(), adopted = false)
     }
+    val player = lease.player
+    val pace = remember { ZapPace() }
+    // Vrai dès que cette vidéo a affiché une image.
+    var hasStarted by remember(item.streamUrl) { mutableStateOf(false) }
 
     fun changeEngine(vlc: Boolean) {
         if (!item.isLiveChannel) switchPositionMs = player.currentPosition.coerceAtLeast(0L).takeIf { it > 0L } ?: item.startPositionMs
@@ -157,14 +160,22 @@ fun OrientFullscreenVideoPlayer(
     // Load or switch stream when item changes
     LaunchedEffect(player, item.streamUrl, item.startPositionMs) {
         errorMessage = null
-        isBuffering = true
         autoReconnectCount = 0
-        if (player.mediaItemCount > 0) {
-            // Zapping rapide : on ne se connecte qu'à la chaîne où l'on s'arrête.
-            player.stop()
-            delay(ZAP_DELAY_MS)
+        player.volume = if (isMuted) 0f else volumeLevel
+        if (lease.isAlreadyPlaying()) {
+            LiveSession.playing(lease, item.streamUrl)
+            hasStarted = player.playbackState == Player.STATE_READY
+            isBuffering = !hasStarted
+            player.play()
+            return@LaunchedEffect
         }
-        val mediaItem = MediaItem.fromUri(item.streamUrl)
+        isBuffering = true
+        if (player.mediaItemCount > 0) player.stop()
+        if (item.isLiveChannel) {
+            pace.waitIfFast()
+            LiveSession.playing(lease, item.streamUrl)
+        }
+        val mediaItem = MediaItem.fromUri(if (item.isLiveChannel) LiveFormats.resolve(item.streamUrl) else item.streamUrl)
         player.setMediaItem(mediaItem)
         val startMs = if (switchPositionMs >= 0L) switchPositionMs else item.startPositionMs
         if (!item.isLiveChannel && startMs > 0L) {
@@ -181,6 +192,22 @@ fun OrientFullscreenVideoPlayer(
     DisposableEffect(player, item) {
         var reconnection: Job? = null
         val listener = object : Player.Listener {
+            fun reconnectOrGiveUp(reason: String) {
+                if (autoReconnectCount < 3) {
+                    autoReconnectCount++
+                    errorMessage = tr("Reconnexion automatique au flux (%1/3)…", autoReconnectCount)
+                    isBuffering = true
+                    reconnection?.cancel()
+                    reconnection = scope.launch {
+                        delay(1_000L * autoReconnectCount)
+                        if (item.isLiveChannel) player.reconnectToLive() else player.prepare()
+                    }
+                } else {
+                    errorMessage = tr("Flux temporairement indisponible (%1)", reason)
+                    isBuffering = false
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 // À l'arrêt après une coupure, onPlayerError décide : reconnexion en cours ou message final.
                 if (playbackState != Player.STATE_IDLE) isBuffering = playbackState == Player.STATE_BUFFERING
@@ -188,6 +215,12 @@ fun OrientFullscreenVideoPlayer(
                     errorMessage = null
                     autoReconnectCount = 0
                     totalDurMs = player.duration.coerceAtLeast(0L)
+                    if (item.isLiveChannel) LiveFormats.started(item.streamUrl)
+                    hasStarted = true
+                } else if (playbackState == Player.STATE_ENDED && item.isLiveChannel) {
+                    // Une chaîne en direct ne se termine pas : le serveur a coupé.
+                    player.stop()
+                    reconnectOrGiveUp("ENDED")
                 } else if (playbackState == Player.STATE_ENDED && !item.isLiveChannel && item.nextEpisode != null) {
                     onNextEpisode()
                 }
@@ -236,25 +269,25 @@ fun OrientFullscreenVideoPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (item.isLiveChannel && !hasStarted && LiveFormats.fallBackToHls(item.streamUrl)) {
+                    reconnection?.cancel()
+                    reconnection = scope.launch {
+                        player.setMediaItem(MediaItem.fromUri(item.streamUrl))
+                        player.prepare()
+                    }
+                    return
+                }
                 // Format illisible : VLC tout de suite. Coupure : VLC seulement après trois essais.
                 if (!useVlc && (error.needsVlc() || autoReconnectCount >= 3) && PlayerEngines.switchToVlc(item.streamUrl)) {
                     changeEngine(vlc = true)
-                } else if (autoReconnectCount < 3) {
-                    autoReconnectCount++
-                    errorMessage = tr("Reconnexion automatique au flux (%1/3)…", autoReconnectCount)
-                    isBuffering = true
-                    reconnection?.cancel()
-                    reconnection = scope.launch {
-                        delay(1_000L * autoReconnectCount)
-                        if (item.isLiveChannel) player.reconnectToLive() else player.prepare()
-                    }
                 } else {
-                    errorMessage = tr("Flux temporairement indisponible (%1)", error.errorCodeName)
-                    isBuffering = false
+                    reconnectOrGiveUp(error.errorCodeName)
                 }
             }
         }
         player.addListener(listener)
+        // Lecteur repris de l'aperçu : ses pistes sont déjà connues et ne seront pas annoncées de nouveau.
+        if (lease.adopted && lease.streamUrl.ifEmpty { item.streamUrl } == item.streamUrl) listener.onTracksChanged(player.currentTracks)
         onDispose {
             reconnection?.cancel()
             player.removeListener(listener)
@@ -262,8 +295,8 @@ fun OrientFullscreenVideoPlayer(
     }
 
     // Libère le lecteur en quittant l'écran ou en changeant de moteur
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    DisposableEffect(lease) {
+        onDispose { LiveSession.release(lease) }
     }
 
     // Poll playback position
@@ -437,11 +470,11 @@ fun OrientFullscreenVideoPlayer(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Black.copy(alpha = 0.82f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.88f)
-                            )
+                            // Seulement derrière les textes : le reste de l'image garde sa luminosité.
+                            0f to Color.Black.copy(alpha = 0.8f),
+                            0.2f to Color.Transparent,
+                            0.78f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.85f)
                         )
                     )
             ) {
@@ -875,20 +908,29 @@ fun OrientMiniPlayerPreview(
     var isBuffering by remember { mutableStateOf(true) }
 
     var useVlc by remember(streamUrl, PlayerEngines.choice) { mutableStateOf(PlayerEngines.startsWithVlc(streamUrl)) }
-    val miniPlayer = remember(context, useVlc) {
-        PlayerEngines.create(context, useVlc) { true }.apply {
-            playWhenReady = true
-            volume = 0.85f
-        }
+    val lease = remember(context, useVlc) {
+        val create = { PlayerEngines.create(context, useVlc) { true } }
+        if (useVlc) PlayerLease(create(), adopted = false) else LiveSession.takeOrCreate(streamUrl, create)
     }
+    val miniPlayer = lease.player
+    val pace = remember { ZapPace() }
+    val scope = rememberCoroutineScope()
+    var hasStarted by remember(streamUrl) { mutableStateOf(false) }
 
     LaunchedEffect(miniPlayer, streamUrl) {
-        isBuffering = true
-        if (miniPlayer.mediaItemCount > 0) {
-            miniPlayer.stop()
-            delay(ZAP_DELAY_MS)
+        miniPlayer.volume = 0.85f
+        if (lease.isAlreadyPlaying()) {
+            LiveSession.playing(lease, streamUrl)
+            hasStarted = miniPlayer.playbackState == Player.STATE_READY
+            isBuffering = !hasStarted
+            miniPlayer.play()
+            return@LaunchedEffect
         }
-        miniPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
+        isBuffering = true
+        if (miniPlayer.mediaItemCount > 0) miniPlayer.stop()
+        pace.waitIfFast()
+        LiveSession.playing(lease, streamUrl)
+        miniPlayer.setMediaItem(MediaItem.fromUri(LiveFormats.resolve(streamUrl)))
         miniPlayer.prepare()
         miniPlayer.playWhenReady = true
     }
@@ -896,9 +938,21 @@ fun OrientMiniPlayerPreview(
     PauseInBackground(miniPlayer, isLive = true)
 
     DisposableEffect(miniPlayer, streamUrl) {
+        var reconnection: Job? = null
+        var cuts = 0
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    LiveFormats.started(streamUrl)
+                    hasStarted = true
+                } else if (playbackState == Player.STATE_ENDED && cuts++ < 3) {
+                    miniPlayer.stop()
+                    reconnection = scope.launch {
+                        delay(1_000L)
+                        miniPlayer.reconnectToLive()
+                    }
+                }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -906,15 +960,23 @@ fun OrientMiniPlayerPreview(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (!useVlc && error.needsVlc() && PlayerEngines.switchToVlc(streamUrl)) useVlc = true
+                if (!hasStarted && LiveFormats.fallBackToHls(streamUrl)) {
+                    reconnection = scope.launch {
+                        miniPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
+                        miniPlayer.prepare()
+                    }
+                } else if (!useVlc && error.needsVlc() && PlayerEngines.switchToVlc(streamUrl)) useVlc = true
             }
         }
         miniPlayer.addListener(listener)
-        onDispose { miniPlayer.removeListener(listener) }
+        onDispose {
+            reconnection?.cancel()
+            miniPlayer.removeListener(listener)
+        }
     }
 
-    DisposableEffect(miniPlayer) {
-        onDispose { miniPlayer.release() }
+    DisposableEffect(lease) {
+        onDispose { LiveSession.release(lease) }
     }
 
     Box(

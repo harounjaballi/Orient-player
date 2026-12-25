@@ -19,6 +19,7 @@ import android.graphics.Canvas
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
@@ -129,7 +130,7 @@ class ScreensTest {
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
         entrer(viewModel)
         waitFor { viewModel.recommendedItems.value.isNotEmpty() && viewModel.seriesList.value.isNotEmpty() }
-        rule.onNodeWithText("Nouveautés").assertExists()
+        waitFor { rule.onAllNodesWithText("Nouveautés").fetchSemanticsNodes().isNotEmpty() }
 
         fun regarder(titre: String, jusqua: Long, reprise: Boolean = false) {
             val film = viewModel.movies.value.first { it.title == titre }

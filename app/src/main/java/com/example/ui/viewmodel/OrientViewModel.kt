@@ -292,13 +292,16 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val liveCatalog: StateFlow<Catalog<LiveChannelEntity>> = channels
-        .map { list -> Catalog.of(list, { it.category }, { it.isFavorite }, { it.lastWatchedMillis }) }.prepared()
+        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, { it.lastWatchedMillis }) }.prepared()
 
     val movieCatalog: StateFlow<Catalog<VodMovieEntity>> = movies
-        .map { list -> Catalog.of(list, { it.category }, { it.isFavorite }, { if (it.resumePositionMs > 0L) it.lastWatchedMillis.coerceAtLeast(1L) else 0L }) }.prepared()
+        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, { if (it.resumePositionMs > 0L) it.lastWatchedMillis.coerceAtLeast(1L) else 0L }) }.prepared()
 
     val seriesCatalog: StateFlow<Catalog<SeriesEntity>> = seriesList
-        .map { list -> Catalog.of(list, { it.category }, { it.isFavorite }) }.prepared()
+        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }) }.prepared()
+
+    /** Avec plusieurs playlists affichées ensemble, les bouquets de la première viennent d'abord. */
+    private fun categoryOrder(playlistId: Long, rank: Int) = (playlistId shl 32) + rank
 
     private fun <T> Flow<Catalog<T>>.prepared(): StateFlow<Catalog<T>> =
         flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Catalog.empty())
