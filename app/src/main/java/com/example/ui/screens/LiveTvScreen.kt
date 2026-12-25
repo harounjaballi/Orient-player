@@ -362,7 +362,7 @@ internal fun ChannelRow(
             Spacer(modifier = Modifier.width(9.dp))
             ChannelLogo(channel, width = 40.dp, height = 26.dp)
             Spacer(modifier = Modifier.width(9.dp))
-            Label(channel.name, 13.sp, if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
+            Label(channel.name, 12.sp, if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
             if (locked) Icon(Icons.Default.Lock, tr("Verrouillée"), tint = OrientCoralRed, modifier = Modifier.size(16.dp))
             if (selected) Icon(Icons.Default.PlayArrow, null, tint = VioletLight, modifier = Modifier.size(22.dp))
             Box(

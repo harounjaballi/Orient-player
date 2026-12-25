@@ -366,7 +366,7 @@ private fun CategoryRow(category: OrientCategory, selected: Boolean, defaultIcon
     ) {
         Icon(icon, contentDescription = null, tint = if (selected && tint != FolderYellow) Color.White else tint, modifier = Modifier.size(21.dp))
         Spacer(modifier = Modifier.width(11.dp))
-        Label(tr(category.name), 13.sp, if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
+        Label(tr(category.name), 12.sp, if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
         Spacer(modifier = Modifier.width(5.dp))
         Label("(${category.count})", 12.sp, color = if (selected) Color.White else SoftText)
         if (selected) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(16.dp))
@@ -559,7 +559,7 @@ private fun PosterCard(poster: PosterItem, selected: Boolean, onClick: () -> Uni
                 )
             }
         }
-        Label(poster.title, 11.sp, FontWeight.Medium, modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp))
+        Label(poster.title, 10.sp, FontWeight.Medium, modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp))
     }
 }
 

@@ -38,14 +38,19 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -222,6 +227,10 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     ) { current, now, seen -> !seen || statusOf(current, now) != DeviceStatus.ACTIVE.name }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Faux pendant l'écran de chargement : l'accueil ne s'ouvre qu'une fois les chaînes, films et séries en mémoire. */
+    private val _isContentReady = MutableStateFlow(false)
+    val isContentReady: StateFlow<Boolean> = _isContentReady.asStateFlow()
+
     val playlists: StateFlow<List<PlaylistConfigEntity>> = repository.allPlaylists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -256,8 +265,12 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }.distinctUntilChanged()
 
     private val epgByChannel: Flow<Map<String, List<EpgProgramEntity>>> = clock.flatMapLatest { now ->
-        repository.observeEpg(now, now + EPG_WINDOW_MS).map { programs -> programs.groupBy { it.epgKey } }
-    }
+        repository.observeEpg(now, now + EPG_WINDOW_MS).conflate().transform { programs ->
+            emit(programs.groupBy { it.epgKey })
+            // Pendant le téléchargement du guide, chaque lot écrit relirait sinon tout le guide.
+            delay(EPG_REFRESH_MS)
+        }
+    }.onStart { emit(emptyMap()) } // Les chaînes s'affichent sans attendre la lecture du guide.
 
     /** Toutes les chaînes, avec leur programme en cours. Les chaînes adultes y sont marquées, pas retirées. */
     val channels: StateFlow<List<LiveChannelEntity>> = combine(repository.allChannels.ofActivePlaylist { it.playlistId }, epgByChannel) { list, epg ->
@@ -300,14 +313,18 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     private var catchUpJob: Job? = null
     private var episodesJob: Job? = null
     private var settledJob: Job? = null
+    private var openingJob: Job? = null
 
     init {
         AppText.language = _language.value.code
         PlayerEngines.choice = PlayerEngine.entries.find { it.name == prefs.getString("player_engine", null) } ?: PlayerEngine.AUTO
         OrientColors.palette = _themeStyle.value.palette
+        val firstImport = MutableStateFlow(false)
+        // Au lancement, un contenu déjà téléchargé suffit ; sa mise à jour se fait en arrière-plan.
+        openWhenLoaded(firstImport) { list -> list.any { it.lastUpdatedMillis > 0L } }
         viewModelScope.launch {
             while (true) {
-                sync(forceRefresh = false)
+                sync(forceRefresh = false) { firstImport.value = true }
                 delay(SYNC_INTERVAL_MS)
             }
         }
@@ -326,17 +343,44 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         else -> device.status
     }
 
-    private suspend fun sync(forceRefresh: Boolean): List<String> {
+    /** Ouvre l'application quand [canOpen] ou la fin de l'import le permet, puis que le contenu est lu en mémoire. */
+    private fun openWhenLoaded(imported: Flow<Boolean>, canOpen: (List<PlaylistConfigEntity>) -> Boolean) {
+        _isContentReady.value = false
+        openingJob?.cancel()
+        openingJob = viewModelScope.launch {
+            withTimeoutOrNull(MAX_IMPORT_WAIT_MS) {
+                combine(repository.allPlaylists, imported) { list, done -> done || canOpen(list) }.first { it }
+            }
+            withTimeoutOrNull(MAX_READ_WAIT_MS) {
+                val shown = combine(repository.allPlaylists, activePlaylistId) { list, id -> if (id == ALL_PLAYLISTS) list else list.filter { it.id == id } }
+                combine(shown, channels, movies, seriesList) { list, channelList, movieList, series ->
+                    (channelList.isNotEmpty() || list.all { it.channelCount == 0 }) &&
+                        (movieList.isNotEmpty() || list.all { it.vodCount == 0 }) &&
+                        (series.isNotEmpty() || list.all { it.seriesCount == 0 })
+                }.first { it }
+            }
+            _isContentReady.value = true
+        }
+    }
+
+    /** « Ouvrir sans attendre » : le téléchargement continue en arrière-plan. */
+    fun openWithoutWaiting() {
+        openingJob?.cancel()
+        _isContentReady.value = true
+    }
+
+    private suspend fun sync(forceRefresh: Boolean, askServer: Boolean = true, onCatalogsReady: () -> Unit = {}): List<String> {
         _isRefreshing.value = true
         return try {
-            _serverStatus.value = repository.syncWithServer(_deviceIdentity.value)
+            if (askServer) _serverStatus.value = repository.syncWithServer(_deviceIdentity.value)
             val maxAge = when {
                 forceRefresh -> 0L
                 _autoUpdatePlaylist.value -> PLAYLIST_MAX_AGE_MS
                 else -> NEVER_UPDATED_ONLY
             }
-            if (repository.isDeviceActive(_deviceIdentity.value.virtualMac)) repository.refreshPlaylists(maxAge, _deviceIdentity.value) else emptyList()
+            if (repository.isDeviceActive(_deviceIdentity.value.virtualMac)) repository.refreshPlaylists(maxAge, _deviceIdentity.value, onCatalogsReady) else emptyList()
         } finally {
+            onCatalogsReady()
             _isRefreshing.value = false
         }
     }
@@ -607,14 +651,17 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _isCheckingActivation.value = true
             try {
-                _serverStatus.value = repository.syncWithServer(_deviceIdentity.value)
+                // Un import en cours prouve que le serveur vient de répondre ; l'attendre ici figerait le bouton.
+                if (importingPlaylistIds.value.isEmpty()) _serverStatus.value = repository.syncWithServer(_deviceIdentity.value)
             } finally {
                 _isCheckingActivation.value = false
             }
             if (repository.isDeviceActive(_deviceIdentity.value.virtualMac)) {
+                val imported = MutableStateFlow(false)
+                openWhenLoaded(imported) { list -> list.isNotEmpty() && list.all { it.lastUpdatedMillis > 0L } }
                 prefs.edit().putBoolean(KEY_ACTIVATION_SEEN, true).apply()
                 _activationSeen.value = true
-                if (!_isRefreshing.value) sync(forceRefresh = false)
+                sync(forceRefresh = false, askServer = false) { imported.value = true }
             }
         }
     }
@@ -756,8 +803,11 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         private const val MOST_WATCHED_COUNT = 16
         private const val VIEW_THRESHOLD_MS = 60_000L
         private const val CHANNEL_SETTLE_MS = 1_200L
+        private const val MAX_IMPORT_WAIT_MS = 180_000L
+        private const val MAX_READ_WAIT_MS = 15_000L
         private const val CLOCK_INTERVAL_MS = 2 * 60_000L
         private const val SYNC_INTERVAL_MS = 15 * 60_000L
+        private const val EPG_REFRESH_MS = 3_000L
         private const val EPG_WINDOW_MS = 5 * 3_600_000L
         private const val PLAYLIST_MAX_AGE_MS = 24 * 3_600_000L
         private const val NEVER_UPDATED_ONLY = Long.MAX_VALUE / 2

@@ -116,6 +116,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val currentDeviceRecord by viewModel.device.collectAsStateWithLifecycle()
     val deviceStatus by viewModel.deviceStatus.collectAsStateWithLifecycle()
     val showActivation by viewModel.showActivation.collectAsStateWithLifecycle()
+    val isContentReady by viewModel.isContentReady.collectAsStateWithLifecycle()
     val isCheckingActivation by viewModel.isCheckingActivation.collectAsStateWithLifecycle()
     val activity = LocalActivity.current
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
@@ -166,6 +167,11 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
             onRefresh = { viewModel.refreshActivation() },
             onExit = { activity?.finishAndRemoveTask() }
         )
+        return
+    }
+
+    if (!isContentReady) {
+        LoadingScreen(isDownloading = importingPlaylistIds.isNotEmpty(), onSkip = { viewModel.openWithoutWaiting() })
         return
     }
 
