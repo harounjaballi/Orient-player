@@ -77,6 +77,7 @@ import coil.compose.AsyncImage
 import com.example.data.local.LiveChannelEntity
 import com.example.ui.player.OrientMiniPlayerPreview
 import com.example.ui.theme.OrientCoralRed
+import com.example.ui.viewmodel.Catalog
 import com.example.ui.viewmodel.OrientNavTab
 import java.util.Locale
 
@@ -86,7 +87,7 @@ private const val HISTORY = "Historique Récent"
 
 @Composable
 fun LiveTvScreen(
-    channels: List<LiveChannelEntity>,
+    catalog: Catalog<LiveChannelEntity>,
     selectedCategory: String,
     selectedChannel: LiveChannelEntity?,
     searchQuery: String,
@@ -106,26 +107,21 @@ fun LiveTvScreen(
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf(false) }
 
-    val favoriteCount = remember(channels) { channels.count { it.isFavorite } }
-    val categories = remember(channels) {
-        val history = channels.count { it.lastWatchedMillis > 0L }
-        listOfNotNull(if (history > 0) OrientCategory(HISTORY, history) else null) +
-            channels.groupingBy { it.category }.eachCount().map { OrientCategory(it.key, it.value) }
+    val channels = catalog.all
+    val categories = remember(catalog) {
+        listOfNotNull(if (catalog.recent.isNotEmpty()) OrientCategory(HISTORY, catalog.recent.size) else null) +
+            catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
     }
-
-    val filteredChannels = remember(channels, selectedCategory, searchQuery) {
-        val byCategory = when (selectedCategory) {
-            ALL -> channels
-            FAVORITES -> channels.filter { it.isFavorite }
-            HISTORY -> channels.filter { it.lastWatchedMillis > 0L }.sortedByDescending { it.lastWatchedMillis }
-            else -> channels.filter { it.category.equals(selectedCategory, ignoreCase = true) }
-        }
-        if (searchQuery.isBlank()) byCategory
-        else byCategory.filter {
-            it.name.contains(searchQuery, ignoreCase = true) ||
-                it.currentProgramTitle.contains(searchQuery, ignoreCase = true) ||
-                it.category.contains(searchQuery, ignoreCase = true)
-        }
+    val inCategory = when (selectedCategory) {
+        ALL -> channels
+        FAVORITES -> catalog.favorites
+        HISTORY -> catalog.recent
+        else -> catalog.category(selectedCategory)
+    }
+    val filteredChannels = searched(inCategory, searchQuery) { channel, query ->
+        channel.name.contains(query, ignoreCase = true) ||
+            channel.currentProgramTitle.contains(query, ignoreCase = true) ||
+            channel.category.contains(query, ignoreCase = true)
     }
 
     fun isLocked(channel: LiveChannelEntity) = channel.isAdult && parentalEnabled && !isAdultUnlocked
@@ -149,7 +145,7 @@ fun LiveTvScreen(
             CategoryPanel(
                 first = OrientCategory(ALL, channels.size),
                 categories = categories,
-                pinned = OrientCategory(FAVORITES, favoriteCount),
+                pinned = OrientCategory(FAVORITES, catalog.favorites.size),
                 selected = selectedCategory,
                 onSelect = onSelectCategory,
                 modifier = Modifier.weight(1f)

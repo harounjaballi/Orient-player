@@ -81,28 +81,17 @@ fun GlobalSearchScreen(
         if (searchQuery.isNotEmpty()) delay(300)
         query = searchQuery
     }
-    val matchedChannels = remember(channels, query) {
-        if (query.isBlank()) channels.take(6)
-        else channels.filter {
-            it.name.contains(query, ignoreCase = true) ||
-                it.currentProgramTitle.contains(query, ignoreCase = true) ||
-                it.category.contains(query, ignoreCase = true)
-        }
-    }
-    val matchedMovies = remember(movies, query) {
-        if (query.isBlank()) movies.take(20)
-        else movies.filter {
-            it.title.contains(query, ignoreCase = true) ||
-                it.genre.contains(query, ignoreCase = true)
-        }
-    }
-    val matchedSeries = remember(seriesList, query) {
-        if (query.isBlank()) seriesList.take(20)
-        else seriesList.filter {
-            it.title.contains(query, ignoreCase = true) ||
-                it.genre.contains(query, ignoreCase = true)
-        }
-    }
+    val matchedChannels = searched(channels, query) { channel, text ->
+        channel.name.contains(text, ignoreCase = true) ||
+            channel.currentProgramTitle.contains(text, ignoreCase = true) ||
+            channel.category.contains(text, ignoreCase = true)
+    }.let { if (query.isBlank()) it.take(6) else it }
+    val matchedMovies = searched(movies, query) { movie, text ->
+        movie.title.contains(text, ignoreCase = true) || movie.genre.contains(text, ignoreCase = true)
+    }.let { if (query.isBlank()) it.take(20) else it }
+    val matchedSeries = searched(seriesList, query) { series, text ->
+        series.title.contains(text, ignoreCase = true) || series.genre.contains(text, ignoreCase = true)
+    }.let { if (query.isBlank()) it.take(20) else it }
     val matchedRadios = remember(radios, query) {
         if (query.isBlank()) radios.take(4)
         else radios.filter {

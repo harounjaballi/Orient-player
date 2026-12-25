@@ -24,6 +24,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -112,6 +113,25 @@ class PlaylistImportTest {
         db.orientDao().insertPlaylist(com.example.data.local.PlaylistConfigEntity(deviceMac = "", name = "Test", protocol = "XTREAM", serverUrl = base, username = "u", password = "p"))
         val results = listOf(async { repository.refreshPlaylists(3_600_000) }, async { repository.refreshPlaylists(3_600_000) }).awaitAll()
         assertEquals(listOf("« Test » : 3 chaînes, 1 films, 1 séries"), results.flatten())
+    }
+
+    /** Un favori ne relit que les favoris ; le reste de la liste garde les mêmes objets en mémoire. */
+    @Test
+    fun unFavoriNeRelitPasToutLeCatalogue(): Unit = runBlocking {
+        addXtream()
+        val dao = db.orientDao()
+        val before = dao.readChannels(null)
+        repository.toggleChannelFavorite(before.items[1])
+        val after = dao.readChannels(before)
+        assertEquals(listOf(false, true, false), after.items.map { it.isFavorite })
+        assertSame(before.items[0], after.items[0])
+        assertSame(after, dao.readChannels(after))
+        repository.toggleChannelFavorite(after.items[1])
+        assertEquals(before.items, dao.readChannels(after).items)
+
+        liveStreams = """[{"num":1,"name":"Seule","stream_id":10,"category_id":"1"}]"""
+        repository.refreshPlaylists(0)
+        assertEquals(listOf("Seule"), dao.readChannels(after).items.map { it.name })
     }
 
     @Test

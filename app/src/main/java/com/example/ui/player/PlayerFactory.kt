@@ -9,19 +9,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.core.hasSmallMemory
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+
+private const val SMALL_BUFFER_BYTES = 24 * 1024 * 1024
 
 /** Beaucoup de serveurs IPTV redirigent de http vers https (ou l'inverse), ce qu'ExoPlayer refuse par défaut. */
 @OptIn(UnstableApi::class)
 internal fun iptvPlayerBuilder(context: Context): ExoPlayer.Builder {
     val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-    return ExoPlayer.Builder(context)
+    val builder = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+    // Par défaut, ExoPlayer peut garder plus de 130 Mo de vidéo d'avance : trop pour une petite box.
+    if (context.hasSmallMemory()) builder.setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(SMALL_BUFFER_BYTES).build())
+    return builder
 }
 
 /** Coupe l'image et le son quand l'app passe en arrière-plan, puis reprend au retour (au direct pour une chaîne). */

@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.core.OldDeviceCertificates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -21,7 +22,7 @@ data class RadioStation(
 object RadioService {
     private val servers = listOf("de1.api.radio-browser.info", "all.api.radio-browser.info")
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = OldDeviceCertificates.applyTo(OkHttpClient.Builder())
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()

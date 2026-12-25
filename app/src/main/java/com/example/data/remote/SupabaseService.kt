@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.core.OldDeviceCertificates
 import com.example.core.i18n.tr
 import com.example.BuildConfig
 import com.example.core.security.DeviceIdentity
@@ -43,7 +44,7 @@ sealed interface CloudSyncResult {
  * elle prouve son identité avec la MAC et un secret propre à l'installation.
  */
 object SupabaseService {
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = OldDeviceCertificates.applyTo(OkHttpClient.Builder())
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)

@@ -66,6 +66,7 @@ import com.example.ui.theme.OrientElectricBlue
 import com.example.ui.theme.OrientGold
 import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientTurquoise
+import com.example.ui.viewmodel.Catalog
 import com.example.ui.viewmodel.OrientNavTab
 
 private const val ALL_SERIES = "Toutes"
@@ -73,7 +74,7 @@ private const val FAVORITE_SERIES = "Favoris"
 
 @Composable
 fun SeriesScreen(
-    seriesList: List<SeriesEntity>,
+    catalog: Catalog<SeriesEntity>,
     episodes: List<EpisodeEntity>,
     episodesMessage: String,
     selectedCategory: String,
@@ -88,29 +89,22 @@ fun SeriesScreen(
     onPlayEpisode: (SeriesEntity, EpisodeEntity, Boolean) -> Unit,
     onToggleFavorite: (SeriesEntity) -> Unit
 ) {
-    val byId = remember(seriesList) { seriesList.associateBy { it.id } }
-    val favoriteCount = remember(seriesList) { seriesList.count { it.isFavorite } }
-    val categories = remember(seriesList) {
-        seriesList.groupingBy { it.category }.eachCount().map { OrientCategory(it.key, it.value) }
+    val seriesList = catalog.all
+    val categories = remember(catalog) { catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) } }
+    val inCategory = when (selectedCategory) {
+        ALL_SERIES -> seriesList
+        FAVORITE_SERIES -> catalog.favorites
+        else -> catalog.category(selectedCategory)
     }
-    val posters = remember(seriesList, selectedCategory, searchQuery) {
-        val byCategory = when (selectedCategory) {
-            ALL_SERIES -> seriesList
-            FAVORITE_SERIES -> seriesList.filter { it.isFavorite }
-            else -> seriesList.filter { it.category.equals(selectedCategory, ignoreCase = true) }
-        }
-        val found = if (searchQuery.isBlank()) byCategory
-        else byCategory.filter {
-            it.title.contains(searchQuery, ignoreCase = true) ||
-                it.genre.contains(searchQuery, ignoreCase = true) ||
-                it.description.contains(searchQuery, ignoreCase = true)
-        }
-        found.map { it.toPoster() }
+    val shown = searched(inCategory, searchQuery) { series, query ->
+        series.title.contains(query, ignoreCase = true) ||
+            series.genre.contains(query, ignoreCase = true) ||
+            series.description.contains(query, ignoreCase = true)
     }
-    val current = selectedSeries?.let { byId[it.id] }
-    val firstId = posters.firstOrNull()?.id
-    LaunchedEffect(current == null, firstId) {
-        if (current == null) byId[firstId]?.let(onSelectSeries)
+    val current = remember(seriesList, selectedSeries?.id) { selectedSeries?.let { selected -> seriesList.find { it.id == selected.id } } }
+    val first = shown.firstOrNull()
+    LaunchedEffect(current == null, first?.id) {
+        if (current == null) first?.let(onSelectSeries)
     }
     val resumeEpisode = remember(episodes, current?.lastWatchedEpisodeId) {
         episodes.find { it.id == current?.lastWatchedEpisodeId } ?: episodes.find { it.resumePositionMs > 0L } ?: episodes.firstOrNull()
@@ -132,23 +126,25 @@ fun SeriesScreen(
             CategoryPanel(
                 first = OrientCategory(ALL_SERIES, seriesList.size),
                 categories = categories,
-                pinned = OrientCategory(FAVORITE_SERIES, favoriteCount),
+                pinned = OrientCategory(FAVORITE_SERIES, catalog.favorites.size),
                 selected = selectedCategory,
                 onSelect = onSelectCategory,
                 defaultIcon = Icons.Default.VideoLibrary,
                 modifier = Modifier.weight(1f)
             )
         }
-        if (posters.isEmpty()) {
+        if (shown.isEmpty()) {
             EmptyCatalog(seriesList.isNotEmpty(), isImporting, tr("Aucune série ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
         } else {
             PosterGrid(
-                posters = posters,
+                items = shown,
+                idOf = { it.id },
+                toPoster = { it.toPoster() },
                 selectedId = current?.id,
                 listKey = selectedCategory + searchQuery,
                 // Un second appui sur la série déjà choisie reprend la lecture.
-                onClick = { id -> if (id == current?.id) playResume() else byId[id]?.let(onSelectSeries) },
-                onToggleFavorite = { id -> byId[id]?.let(onToggleFavorite) },
+                onClick = { if (it.id == current?.id) playResume() else onSelectSeries(it) },
+                onToggleFavorite = onToggleFavorite,
                 modifier = Modifier.weight(0.425f)
             )
         }

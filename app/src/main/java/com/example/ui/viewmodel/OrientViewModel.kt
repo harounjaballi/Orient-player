@@ -275,7 +275,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     /** Toutes les chaînes, avec leur programme en cours. Les chaînes adultes y sont marquées, pas retirées. */
     val channels: StateFlow<List<LiveChannelEntity>> = combine(repository.allChannels.ofActivePlaylist { it.playlistId }, epgByChannel) { list, epg ->
         val now = System.currentTimeMillis()
-        if (epg.isEmpty()) list else list.map { it.withPrograms(epg[it.epgKey], now) }
+        if (epg.isEmpty()) list else list.map { channel -> epg[channel.epgKey]?.let { channel.withPrograms(it, now) } ?: channel }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Chaînes affichables sans code parental (recherche, favoris, zapping, replay). */
@@ -290,6 +290,18 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     val seriesList: StateFlow<List<SeriesEntity>> = combine(repository.allSeries.ofActivePlaylist { it.playlistId }, hideAdult) { list, hide ->
         if (hide) list.filterNot { it.isAdult } else list
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val liveCatalog: StateFlow<Catalog<LiveChannelEntity>> = channels
+        .map { list -> Catalog.of(list, { it.category }, { it.isFavorite }, { it.lastWatchedMillis }) }.prepared()
+
+    val movieCatalog: StateFlow<Catalog<VodMovieEntity>> = movies
+        .map { list -> Catalog.of(list, { it.category }, { it.isFavorite }, { if (it.resumePositionMs > 0L) it.lastWatchedMillis.coerceAtLeast(1L) else 0L }) }.prepared()
+
+    val seriesCatalog: StateFlow<Catalog<SeriesEntity>> = seriesList
+        .map { list -> Catalog.of(list, { it.category }, { it.isFavorite }) }.prepared()
+
+    private fun <T> Flow<Catalog<T>>.prepared(): StateFlow<Catalog<T>> =
+        flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Catalog.empty())
 
     /** Épisodes de la série dont la fiche est ouverte. */
     val selectedEpisodes: StateFlow<List<EpisodeEntity>> = _selectedSeriesDetail
@@ -353,10 +365,10 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
             }
             withTimeoutOrNull(MAX_READ_WAIT_MS) {
                 val shown = combine(repository.allPlaylists, activePlaylistId) { list, id -> if (id == ALL_PLAYLISTS) list else list.filter { it.id == id } }
-                combine(shown, channels, movies, seriesList) { list, channelList, movieList, series ->
-                    (channelList.isNotEmpty() || list.all { it.channelCount == 0 }) &&
-                        (movieList.isNotEmpty() || list.all { it.vodCount == 0 }) &&
-                        (series.isNotEmpty() || list.all { it.seriesCount == 0 })
+                combine(shown, liveCatalog, movieCatalog, seriesCatalog) { list, live, films, series ->
+                    (live.all.isNotEmpty() || list.all { it.channelCount == 0 }) &&
+                        (films.all.isNotEmpty() || list.all { it.vodCount == 0 }) &&
+                        (series.all.isNotEmpty() || list.all { it.seriesCount == 0 })
                 }.first { it }
             }
             _isContentReady.value = true

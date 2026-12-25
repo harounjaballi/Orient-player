@@ -54,7 +54,8 @@ jobs:
           printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\nCLIENT_SITE_URL=%s\n' \
             "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$CLIENT_SITE_URL" > .env
           gradle --no-configuration-cache :app:assembleDistribution
-          unzip -p app/build/outputs/apk/distribution/app-distribution.apk 'classes*.dex' | grep -aq "isjuqfywlzwarxfdskjn" && echo "APK relié au serveur"
+          ls -l app/build/outputs/apk/distribution
+          unzip -p app/build/outputs/apk/distribution/app-universal-distribution.apk 'classes*.dex' | grep -aq "isjuqfywlzwarxfdskjn" && echo "APK relié au serveur"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -71,6 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/distribution/app-distribution.apk OrientPlayer.apk
-          gh release view "v1.0.$GITHUB_RUN_NUMBER" >/dev/null 2>&1 && gh release upload "v1.0.$GITHUB_RUN_NUMBER" OrientPlayer.apk --clobber \
-            || gh release create "v1.0.$GITHUB_RUN_NUMBER" OrientPlayer.apk --target "$GITHUB_SHA" --title "Orient Player 1.0.$GITHUB_RUN_NUMBER" --notes "Application Android pour téléphone, tablette, Android TV et Fire TV."
+          cp app/build/outputs/apk/distribution/app-universal-distribution.apk OrientPlayer.apk
+          cp app/build/outputs/apk/distribution/app-armeabi-v7a-distribution.apk OrientPlayer-leger.apk
+          gh release view "v1.0.$GITHUB_RUN_NUMBER" >/dev/null 2>&1 && gh release upload "v1.0.$GITHUB_RUN_NUMBER" OrientPlayer.apk OrientPlayer-leger.apk --clobber \
+            || gh release create "v1.0.$GITHUB_RUN_NUMBER" OrientPlayer.apk OrientPlayer-leger.apk --target "$GITHUB_SHA" --title "Orient Player 1.0.$GITHUB_RUN_NUMBER" --notes "Application Android pour téléphone, tablette, Android TV et Fire TV. OrientPlayer-leger.apk : pour les anciennes box et télés."
