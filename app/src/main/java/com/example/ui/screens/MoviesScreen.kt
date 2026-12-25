@@ -55,6 +55,7 @@ import com.example.ui.theme.OrientDeepNavy
 import com.example.ui.theme.OrientGold
 import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientTurquoise
+import com.example.ui.viewmodel.Catalog
 import com.example.ui.viewmodel.OrientNavTab
 
 private const val ALL_MOVIES = "Tous"
@@ -63,7 +64,7 @@ private const val RESUME_MOVIES = "Reprise de lecture"
 
 @Composable
 fun MoviesScreen(
-    movies: List<VodMovieEntity>,
+    catalog: Catalog<VodMovieEntity>,
     selectedCategory: String,
     searchQuery: String,
     selectedMovie: VodMovieEntity?,
@@ -76,29 +77,23 @@ fun MoviesScreen(
     onPlayMovie: (VodMovieEntity, Boolean) -> Unit,
     onToggleFavorite: (VodMovieEntity) -> Unit
 ) {
-    val byId = remember(movies) { movies.associateBy { it.id } }
-    val favoriteCount = remember(movies) { movies.count { it.isFavorite } }
-    val categories = remember(movies) {
-        val inProgress = movies.count { it.resumePositionMs > 0L }
-        listOfNotNull(if (inProgress > 0) OrientCategory(RESUME_MOVIES, inProgress) else null) +
-            movies.groupingBy { it.category }.eachCount().map { OrientCategory(it.key, it.value) }
+    val movies = catalog.all
+    val categories = remember(catalog) {
+        listOfNotNull(if (catalog.recent.isNotEmpty()) OrientCategory(RESUME_MOVIES, catalog.recent.size) else null) +
+            catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
     }
-    val posters = remember(movies, selectedCategory, searchQuery) {
-        val byCategory = when (selectedCategory) {
-            ALL_MOVIES -> movies
-            FAVORITE_MOVIES -> movies.filter { it.isFavorite }
-            RESUME_MOVIES -> movies.filter { it.resumePositionMs > 0L }.sortedByDescending { it.lastWatchedMillis }
-            else -> movies.filter { it.category.equals(selectedCategory, ignoreCase = true) }
-        }
-        val found = if (searchQuery.isBlank()) byCategory
-        else byCategory.filter {
-            it.title.contains(searchQuery, ignoreCase = true) ||
-                it.genre.contains(searchQuery, ignoreCase = true) ||
-                it.description.contains(searchQuery, ignoreCase = true)
-        }
-        found.map { it.toPoster() }
+    val inCategory = when (selectedCategory) {
+        ALL_MOVIES -> movies
+        FAVORITE_MOVIES -> catalog.favorites
+        RESUME_MOVIES -> catalog.recent
+        else -> catalog.category(selectedCategory)
     }
-    val current = selectedMovie?.let { byId[it.id] } ?: posters.firstOrNull()?.let { byId[it.id] }
+    val shown = searched(inCategory, searchQuery) { movie, query ->
+        movie.title.contains(query, ignoreCase = true) ||
+            movie.genre.contains(query, ignoreCase = true) ||
+            movie.description.contains(query, ignoreCase = true)
+    }
+    val current = remember(movies, selectedMovie?.id) { selectedMovie?.let { selected -> movies.find { it.id == selected.id } } } ?: shown.firstOrNull()
 
     OrientFrame(
         currentTab = OrientNavTab.MOVIES,
@@ -115,23 +110,25 @@ fun MoviesScreen(
             CategoryPanel(
                 first = OrientCategory(ALL_MOVIES, movies.size),
                 categories = categories,
-                pinned = OrientCategory(FAVORITE_MOVIES, favoriteCount),
+                pinned = OrientCategory(FAVORITE_MOVIES, catalog.favorites.size),
                 selected = selectedCategory,
                 onSelect = onSelectCategory,
                 defaultIcon = Icons.Default.Theaters,
                 modifier = Modifier.weight(1f)
             )
         }
-        if (posters.isEmpty()) {
+        if (shown.isEmpty()) {
             EmptyCatalog(movies.isNotEmpty(), isImporting, tr("Aucun film ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
         } else {
             PosterGrid(
-                posters = posters,
+                items = shown,
+                idOf = { it.id },
+                toPoster = { it.toPoster() },
                 selectedId = current?.id,
                 listKey = selectedCategory + searchQuery,
                 // Un second appui sur le film déjà choisi le lance.
-                onClick = { id -> byId[id]?.let { if (id == current?.id) onPlayMovie(it, true) else onSelectMovie(it) } },
-                onToggleFavorite = { id -> byId[id]?.let(onToggleFavorite) },
+                onClick = { if (it.id == current?.id) onPlayMovie(it, true) else onSelectMovie(it) },
+                onToggleFavorite = onToggleFavorite,
                 modifier = Modifier.weight(0.425f)
             )
         }

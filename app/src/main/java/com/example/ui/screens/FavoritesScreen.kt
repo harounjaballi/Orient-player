@@ -125,11 +125,13 @@ private fun <T> FavoritePosters(
         return
     }
     PosterGrid(
-        posters = remember(items) { items.map(toPoster) },
+        items = items,
+        idOf = idOf,
+        toPoster = toPoster,
         selectedId = null,
         listKey = section,
-        onClick = { id -> items.find { idOf(it) == id }?.let(onOpen) },
-        onToggleFavorite = { id -> items.find { idOf(it) == id }?.let(onToggleFavorite) },
+        onClick = onOpen,
+        onToggleFavorite = onToggleFavorite,
         modifier = modifier
     )
 }

@@ -122,7 +122,9 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val importingPlaylistIds by viewModel.importingPlaylistIds.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
-    val channels by viewModel.channels.collectAsStateWithLifecycle()
+    val liveCatalog by viewModel.liveCatalog.collectAsStateWithLifecycle()
+    val movieCatalog by viewModel.movieCatalog.collectAsStateWithLifecycle()
+    val seriesCatalog by viewModel.seriesCatalog.collectAsStateWithLifecycle()
     val visibleChannels by viewModel.visibleChannels.collectAsStateWithLifecycle()
     val recommendedItems by viewModel.recommendedItems.collectAsStateWithLifecycle()
     val radioStations by viewModel.radioStations.collectAsStateWithLifecycle()
@@ -288,7 +290,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 )
 
                 OrientNavTab.LIVE_TV -> LiveTvScreen(
-                    channels = channels,
+                    catalog = liveCatalog,
                     selectedCategory = selectedLiveCat,
                     selectedChannel = selectedChannel,
                     searchQuery = searchQuery,
@@ -306,7 +308,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 )
 
                 OrientNavTab.MOVIES -> MoviesScreen(
-                    movies = movies,
+                    catalog = movieCatalog,
                     selectedCategory = selectedMovieCat,
                     searchQuery = searchQuery,
                     selectedMovie = selectedMovieDetail,
@@ -321,7 +323,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 )
 
                 OrientNavTab.SERIES -> SeriesScreen(
-                    seriesList = seriesList,
+                    catalog = seriesCatalog,
                     episodes = selectedEpisodes,
                     episodesMessage = tr(episodesMessage),
                     selectedCategory = selectedSeriesCat,

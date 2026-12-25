@@ -7,8 +7,6 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.map
 
 @Dao
 interface OrientDao {
@@ -44,6 +42,7 @@ interface OrientDao {
     /** Supprime une playlist et tout son contenu. */
     @Transaction
     suspend fun deletePlaylistWithContent(id: Long) {
+        catalogVersion.incrementAndGet()
         deleteChannelsByPlaylist(id)
         deleteMoviesByPlaylist(id)
         deleteSeriesByPlaylist(id)
@@ -63,48 +62,22 @@ interface OrientDao {
         movies: List<VodMovieEntity>,
         series: List<Pair<SeriesEntity, List<EpisodeEntity>>>
     ) {
-        val oldChannels = getChannelsByPlaylist(playlistId).associateByTo(HashMap()) { it.streamUrl }
+        catalogVersion.incrementAndGet()
+        val oldChannels = getChannelStates(playlistId).associateByTo(HashMap()) { it.contentKey }
         deleteChannelsByPlaylist(playlistId)
-        insertChannels(
-            channels.map { item ->
-                val old = oldChannels.remove(item.streamUrl)
-                if (old == null) item
-                else item.copy(id = old.id, isFavorite = old.isFavorite, lastWatchedMillis = old.lastWatchedMillis)
-            }
-        )
+        for (chunk in channels.chunked(WRITE_SIZE)) insertChannels(chunk.map { item -> oldChannels.remove(item.streamUrl)?.applyTo(item) ?: item })
+        oldChannels.clear()
 
-        val oldMovies = getMoviesByPlaylist(playlistId).associateByTo(HashMap()) { it.streamUrl }
+        val oldMovies = getMovieStates(playlistId).associateByTo(HashMap()) { it.contentKey }
         deleteMoviesByPlaylist(playlistId)
-        insertMovies(
-            movies.map { item ->
-                val old = oldMovies.remove(item.streamUrl)
-                if (old == null) item
-                else item.copy(
-                    id = old.id,
-                    isFavorite = old.isFavorite,
-                    resumePositionMs = old.resumePositionMs,
-                    totalDurationMs = old.totalDurationMs,
-                    lastWatchedMillis = old.lastWatchedMillis,
-                    watchCount = old.watchCount
-                )
-            }
-        )
+        for (chunk in movies.chunked(WRITE_SIZE)) insertMovies(chunk.map { item -> oldMovies.remove(item.streamUrl)?.applyTo(item) ?: item })
+        oldMovies.clear()
 
-        val oldSeries = getSeriesByPlaylist(playlistId).associateByTo(HashMap()) { it.remoteId.ifEmpty { it.title } }
+        val oldSeries = getSeriesStates(playlistId).associateByTo(HashMap()) { it.contentKey }
         deleteSeriesByPlaylist(playlistId)
-        val seriesIds = insertSeriesList(
-            series.map { (item, _) ->
-                val old = oldSeries.remove(item.remoteId.ifEmpty { item.title })
-                if (old == null) item
-                else item.copy(
-                    id = old.id,
-                    isFavorite = old.isFavorite,
-                    lastWatchedEpisodeId = old.lastWatchedEpisodeId,
-                    lastWatchedMillis = old.lastWatchedMillis,
-                    watchCount = old.watchCount
-                )
-            }
-        )
+        val seriesIds = series.chunked(WRITE_SIZE).flatMap { chunk ->
+            insertSeriesList(chunk.map { (item, _) -> oldSeries.remove(item.remoteId.ifEmpty { item.title })?.applyTo(item) ?: item })
+        }
         series.forEachIndexed { index, (_, episodes) ->
             if (episodes.isNotEmpty()) replaceEpisodes(seriesIds[index], episodes)
         }
@@ -119,14 +92,27 @@ interface OrientDao {
     @Query("SELECT * FROM live_channels WHERE id > :after ORDER BY id ASC LIMIT :count")
     suspend fun getChannelsPage(after: Long, count: Int): List<LiveChannelEntity>
 
+    @Query("SELECT id, isFavorite, lastWatchedMillis, streamUrl AS contentKey FROM live_channels WHERE playlistId = :playlistId")
+    suspend fun getChannelStates(playlistId: Long): List<ChannelState>
+
+    /** Éléments que l'utilisateur a mis en favori ou regardés : quelques lignes, même dans un très grand catalogue. */
+    @Query("SELECT id, isFavorite, lastWatchedMillis, '' AS contentKey FROM live_channels WHERE isFavorite = 1 OR lastWatchedMillis > 0")
+    suspend fun getUsedChannelStates(): List<ChannelState>
+
+    /** Relit tout le catalogue s'il a changé depuis [known], sinon seulement les favoris et l'historique. */
     @Transaction
-    suspend fun getAllChannels(): List<LiveChannelEntity> = readByPages({ after, count -> getChannelsPage(after, count) }, { it.id })
-        .sortedWith(compareBy({ it.playlistId }, { it.channelNumber }))
+    suspend fun readChannels(known: CatalogSnapshot<LiveChannelEntity>?): CatalogSnapshot<LiveChannelEntity> {
+        val version = catalogVersion.get()
+        if (known?.version == version) {
+            val states = getUsedChannelStates().associateBy { it.id }
+            return known.updated { item -> (states[item.id] ?: ChannelState(item.id)).applyTo(item) }
+        }
+        val strings = SharedStrings()
+        return CatalogSnapshot(version, readByPages({ after, count -> getChannelsPage(after, count).map(strings::share) }, { it.id })
+            .sortedWith(compareBy({ it.playlistId }, { it.channelNumber })))
+    }
 
-    fun observeAllChannels(): Flow<List<LiveChannelEntity>> = observeChannelsChanges().conflate().map { getAllChannels() }
-
-    @Query("SELECT * FROM live_channels WHERE playlistId = :playlistId")
-    suspend fun getChannelsByPlaylist(playlistId: Long): List<LiveChannelEntity>
+    fun observeAllChannels(): Flow<List<LiveChannelEntity>> = observeCatalog(observeChannelsChanges(), ::readChannels)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChannels(channels: List<LiveChannelEntity>)
@@ -148,13 +134,26 @@ interface OrientDao {
     @Query("SELECT * FROM vod_movies WHERE id > :after ORDER BY id ASC LIMIT :count")
     suspend fun getMoviesPage(after: Long, count: Int): List<VodMovieEntity>
 
+    @Query("SELECT id, isFavorite, resumePositionMs, totalDurationMs, lastWatchedMillis, watchCount, streamUrl AS contentKey FROM vod_movies WHERE playlistId = :playlistId")
+    suspend fun getMovieStates(playlistId: Long): List<MovieState>
+
+    /** Éléments que l'utilisateur a mis en favori ou regardés : quelques lignes, même dans un très grand catalogue. */
+    @Query("SELECT id, isFavorite, resumePositionMs, totalDurationMs, lastWatchedMillis, watchCount, '' AS contentKey FROM vod_movies WHERE isFavorite = 1 OR resumePositionMs > 0 OR totalDurationMs > 0 OR lastWatchedMillis > 0 OR watchCount > 0")
+    suspend fun getUsedMovieStates(): List<MovieState>
+
+    /** Relit tout le catalogue s'il a changé depuis [known], sinon seulement les favoris et l'historique. */
     @Transaction
-    suspend fun getAllMovies(): List<VodMovieEntity> = readByPages({ after, count -> getMoviesPage(after, count) }, { it.id })
+    suspend fun readMovies(known: CatalogSnapshot<VodMovieEntity>?): CatalogSnapshot<VodMovieEntity> {
+        val version = catalogVersion.get()
+        if (known?.version == version) {
+            val states = getUsedMovieStates().associateBy { it.id }
+            return known.updated { item -> (states[item.id] ?: MovieState(item.id)).applyTo(item) }
+        }
+        val strings = SharedStrings()
+        return CatalogSnapshot(version, readByPages({ after, count -> getMoviesPage(after, count).map(strings::share) }, { it.id }))
+    }
 
-    fun observeAllMovies(): Flow<List<VodMovieEntity>> = observeMoviesChanges().conflate().map { getAllMovies() }
-
-    @Query("SELECT * FROM vod_movies WHERE playlistId = :playlistId")
-    suspend fun getMoviesByPlaylist(playlistId: Long): List<VodMovieEntity>
+    fun observeAllMovies(): Flow<List<VodMovieEntity>> = observeCatalog(observeMoviesChanges(), ::readMovies)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMovies(movies: List<VodMovieEntity>)
@@ -176,13 +175,26 @@ interface OrientDao {
     @Query("SELECT * FROM series WHERE id > :after ORDER BY id ASC LIMIT :count")
     suspend fun getSeriesPage(after: Long, count: Int): List<SeriesEntity>
 
+    @Query("SELECT id, isFavorite, lastWatchedEpisodeId, lastWatchedMillis, watchCount, CASE WHEN remoteId = '' THEN title ELSE remoteId END AS contentKey FROM series WHERE playlistId = :playlistId")
+    suspend fun getSeriesStates(playlistId: Long): List<SeriesState>
+
+    /** Éléments que l'utilisateur a mis en favori ou regardés : quelques lignes, même dans un très grand catalogue. */
+    @Query("SELECT id, isFavorite, lastWatchedEpisodeId, lastWatchedMillis, watchCount, '' AS contentKey FROM series WHERE isFavorite = 1 OR lastWatchedEpisodeId > 0 OR lastWatchedMillis > 0 OR watchCount > 0")
+    suspend fun getUsedSeriesStates(): List<SeriesState>
+
+    /** Relit tout le catalogue s'il a changé depuis [known], sinon seulement les favoris et l'historique. */
     @Transaction
-    suspend fun getAllSeries(): List<SeriesEntity> = readByPages({ after, count -> getSeriesPage(after, count) }, { it.id })
+    suspend fun readSeries(known: CatalogSnapshot<SeriesEntity>?): CatalogSnapshot<SeriesEntity> {
+        val version = catalogVersion.get()
+        if (known?.version == version) {
+            val states = getUsedSeriesStates().associateBy { it.id }
+            return known.updated { item -> (states[item.id] ?: SeriesState(item.id)).applyTo(item) }
+        }
+        val strings = SharedStrings()
+        return CatalogSnapshot(version, readByPages({ after, count -> getSeriesPage(after, count).map(strings::share) }, { it.id }))
+    }
 
-    fun observeAllSeries(): Flow<List<SeriesEntity>> = observeSeriesChanges().conflate().map { getAllSeries() }
-
-    @Query("SELECT * FROM series WHERE playlistId = :playlistId")
-    suspend fun getSeriesByPlaylist(playlistId: Long): List<SeriesEntity>
+    fun observeAllSeries(): Flow<List<SeriesEntity>> = observeCatalog(observeSeriesChanges(), ::readSeries)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSeriesList(series: List<SeriesEntity>): List<Long>
@@ -258,6 +270,7 @@ interface OrientDao {
     // --- RÉINITIALISATION ---
     @Transaction
     suspend fun clearContent() {
+        catalogVersion.incrementAndGet()
         clearChannels()
         clearMovies()
         clearSeries()
@@ -283,21 +296,4 @@ interface OrientDao {
 
     @Query("DELETE FROM playlists")
     suspend fun clearPlaylists()
-}
-
-private const val PAGE_SIZE = 1_000
-
-/**
- * Lit une grande table page par page. Une seule requête de plusieurs mégaoctets serait relancée depuis le début
- * tous les 2 Mo, et échouerait si la playlist était remplacée pendant la lecture.
- */
-private suspend fun <T> readByPages(page: suspend (after: Long, count: Int) -> List<T>, idOf: (T) -> Long): List<T> {
-    val all = ArrayList<T>()
-    var after = Long.MIN_VALUE
-    while (true) {
-        val rows = page(after, PAGE_SIZE)
-        all.addAll(rows)
-        if (rows.size < PAGE_SIZE) return all
-        after = idOf(rows.last())
-    }
 }

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import com.example.ui.theme.TvFocusIndication
 import com.example.ui.theme.rememberTvFocusScope
 import com.example.ui.theme.WavePink
@@ -484,17 +486,19 @@ internal fun SeriesEntity.toPoster() = PosterItem(
 )
 
 @Composable
-internal fun PosterGrid(
-    posters: List<PosterItem>,
+internal fun <T> PosterGrid(
+    items: List<T>,
+    idOf: (T) -> Long,
+    toPoster: (T) -> PosterItem,
     selectedId: Long?,
     listKey: String,
-    onClick: (Long) -> Unit,
-    onToggleFavorite: (Long) -> Unit,
+    onClick: (T) -> Unit,
+    onToggleFavorite: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val gridState = remember(listKey) { LazyGridState() }
     LaunchedEffect(selectedId, gridState) {
-        val index = posters.indexOfFirst { it.id == selectedId }
+        val index = if (selectedId == null) -1 else items.indexOfFirst { idOf(it) == selectedId }
         if (index >= 0 && gridState.layoutInfo.visibleItemsInfo.none { it.index == index }) gridState.scrollToItem(index)
     }
     LazyVerticalGrid(
@@ -508,8 +512,8 @@ internal fun PosterGrid(
             .panel()
             .testTag("poster_grid")
     ) {
-        items(posters, key = { it.id }) { poster ->
-            PosterCard(poster, poster.id == selectedId, { onClick(poster.id) }, { onToggleFavorite(poster.id) })
+        items(items, key = idOf) { item ->
+            PosterCard(toPoster(item), idOf(item) == selectedId, { onClick(item) }, { onToggleFavorite(item) })
         }
     }
 }
@@ -665,6 +669,16 @@ internal fun EmptyCatalog(hasContent: Boolean, isImporting: Boolean, emptyMessag
 }
 
 // --- OUTILS ---
+
+/** Résultats de [query] cherchés hors de l'écran : filtrer un très grand catalogue y bloquerait la télécommande. */
+@Composable
+internal fun <T> searched(items: List<T>, query: String, matches: (T, String) -> Boolean): List<T> {
+    var found by remember { mutableStateOf(items) }
+    LaunchedEffect(items, query) {
+        if (query.isNotBlank()) found = withContext(Dispatchers.Default) { items.filter { matches(it, query) } }
+    }
+    return if (query.isBlank()) items else found
+}
 
 @Composable
 internal fun Label(
