@@ -188,7 +188,20 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
             item = fullscreenPlayback!!,
             onClose = { posMs, durMs -> viewModel.savePlaybackProgressAndClose(posMs, durMs) },
             onZapChannel = { delta -> viewModel.zapChannel(delta) },
-            onNextEpisode = { viewModel.triggerNextEpisodeIfAvailable() }
+            onNextEpisode = { viewModel.triggerNextEpisodeIfAvailable() },
+            channelMenu = { close ->
+                ChannelMenu(
+                    catalog = liveCatalog,
+                    initialCategory = selectedLiveCat,
+                    selectedChannel = selectedChannel,
+                    isLocked = { it.isAdult && parentalEnabled && !isAdultUnlocked },
+                    onSelectCategory = { viewModel.selectLiveCategory(it) },
+                    onSelectChannel = { viewModel.selectChannel(it, openFullscreen = true) },
+                    onToggleFavorite = { viewModel.toggleChannelFavorite(it) },
+                    onVerifyParentalPin = { viewModel.verifyParentalPin(it) },
+                    onClose = close
+                )
+            }
         ) }
         return
     }
