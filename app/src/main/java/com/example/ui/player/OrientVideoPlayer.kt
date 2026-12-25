@@ -112,7 +112,9 @@ fun OrientFullscreenVideoPlayer(
     item: ActivePlaybackItem,
     onClose: (positionMs: Long, durationMs: Long) -> Unit,
     onZapChannel: (delta: Int) -> Unit,
-    onNextEpisode: () -> Unit
+    onNextEpisode: () -> Unit,
+    /** Bouquets et chaînes, ouverts par OK pendant une chaîne en direct. Reçoit de quoi se fermer. */
+    channelMenu: @Composable (close: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
 
@@ -121,6 +123,7 @@ fun OrientFullscreenVideoPlayer(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var autoReconnectCount by remember { mutableIntStateOf(0) }
     var showControls by remember { mutableStateOf(true) }
+    var showChannelMenu by remember { mutableStateOf(false) }
     var currentPosMs by remember { mutableLongStateOf(item.startPositionMs) }
     var totalDurMs by remember { mutableLongStateOf(0L) }
     var volumeLevel by remember { mutableFloatStateOf(1f) }
@@ -326,13 +329,13 @@ fun OrientFullscreenVideoPlayer(
     }
 
     // Si le bouton sélectionné disparaît, la vidéo reprend les touches.
-    LaunchedEffect(remote, anyFocus) {
-        while (remote && !anyFocus) {
+    LaunchedEffect(remote, anyFocus, showChannelMenu) {
+        while (remote && !anyFocus && !showChannelMenu) {
             runCatching { videoFocus.requestFocus() }
             delay(60)
         }
     }
-    LaunchedEffect(showControls) { if (!showControls && remote) runCatching { videoFocus.requestFocus() } }
+    LaunchedEffect(showControls) { if (!showControls && remote && !showChannelMenu) runCatching { videoFocus.requestFocus() } }
     LaunchedEffect(openButtons) {
         if (openButtons > 0) repeat(10) {
             withFrameNanos { }
@@ -359,7 +362,7 @@ fun OrientFullscreenVideoPlayer(
             .background(Color.Black)
             .onFocusChanged { anyFocus = it.hasFocus }
             .onKeyEvent { event ->
-                if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
+                if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN || showChannelMenu) return@onKeyEvent false
                 val code = event.nativeKeyEvent.keyCode
                 if (code == KeyEvent.KEYCODE_BACK) return@onKeyEvent false
                 showControls = true
@@ -379,6 +382,10 @@ fun OrientFullscreenVideoPlayer(
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
                         errorMessage != null && !isBuffering -> reconnect()
+                        item.isLiveChannel -> {
+                            showControls = false
+                            showChannelMenu = true
+                        }
                         player.isPlaying -> player.pause()
                         else -> player.play()
                     }
@@ -457,6 +464,8 @@ fun OrientFullscreenVideoPlayer(
                 }
             }
         }
+
+        if (showChannelMenu && item.isLiveChannel) channelMenu { showChannelMenu = false }
 
         // Custom OSD Overlay Controls
         AnimatedVisibility(

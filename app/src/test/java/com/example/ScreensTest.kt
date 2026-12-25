@@ -9,6 +9,11 @@ import java.net.InetSocketAddress
 import com.example.ui.viewmodel.AppLanguage
 import com.example.ui.theme.OrientThemeStyle
 import com.example.core.i18n.TRANSLATIONS
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.semantics.getOrNull
@@ -51,6 +56,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /** Ouvre chaque écran de l'app avec et sans playlist et vérifie qu'aucun ne plante. */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi")
@@ -100,6 +106,28 @@ class ScreensTest {
         rule.onNodeWithText("Saison 3").assertExists()
         rule.onNodeWithText("Pilote").assertExists()
         capture("catalogue_series")
+    }
+
+    /** En plein écran, OK ouvre les bouquets et les chaînes sans arrêter l'image. */
+    @Test
+    fun laToucheOkOuvreLesChaines() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.selectedChannel.value != null && viewModel.liveCatalog.value.all.isNotEmpty() }
+        rule.runOnUiThread { viewModel.selectChannel(viewModel.selectedChannel.value!!, openFullscreen = true) }
+        waitFor { rule.onAllNodesWithTag("fullscreen_video_player").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("channel_menu").assertDoesNotExist()
+        rule.onNodeWithTag("fullscreen_video_player").requestFocus()
+        rule.onNodeWithTag("fullscreen_video_player").performKeyInput { pressKey(Key.DirectionCenter) }
+        waitFor { rule.onAllNodesWithTag("channel_menu").fetchSemanticsNodes().isNotEmpty() }
+        capture("menu_chaines")
+        val channel = viewModel.liveCatalog.value.all.first { !it.isAdult && it.id != viewModel.selectedChannel.value?.id }
+        rule.onNodeWithTag("live_channel_card_${channel.channelNumber}").performClick()
+        waitFor { rule.onAllNodesWithTag("channel_menu").fetchSemanticsNodes().isEmpty() }
+        assertEquals(channel.id, viewModel.selectedChannel.value?.id)
+        assertEquals(channel.id, viewModel.fullscreenPlayback.value?.channelId)
+        rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(0L, 0L) }
     }
 
     @Test

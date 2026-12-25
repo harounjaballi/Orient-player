@@ -104,20 +104,10 @@ fun LiveTvScreen(
     onVerifyParentalPin: (String) -> Boolean
 ) {
     var pendingLockedChannel by remember { mutableStateOf<LiveChannelEntity?>(null) }
-    var pinInput by remember { mutableStateOf("") }
-    var pinError by remember { mutableStateOf(false) }
 
     val channels = catalog.all
-    val categories = remember(catalog) {
-        listOfNotNull(if (catalog.recent.isNotEmpty()) OrientCategory(HISTORY, catalog.recent.size) else null) +
-            catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
-    }
-    val inCategory = when (selectedCategory) {
-        ALL -> channels
-        FAVORITES -> catalog.favorites
-        HISTORY -> catalog.recent
-        else -> catalog.category(selectedCategory)
-    }
+    val categories = remember(catalog) { liveCategories(catalog) }
+    val inCategory = channelsIn(catalog, selectedCategory)
     val filteredChannels = searched(inCategory, searchQuery) { channel, query ->
         channel.name.contains(query, ignoreCase = true) ||
             channel.currentProgramTitle.contains(query, ignoreCase = true) ||
@@ -162,8 +152,6 @@ fun LiveTvScreen(
             onClick = { channel ->
                 if (isLocked(channel)) {
                     pendingLockedChannel = channel
-                    pinInput = ""
-                    pinError = false
                 } else {
                     // Un second appui sur la chaîne déjà choisie l'ouvre en plein écran.
                     onSelectChannel(channel, channel.id == selectedChannel?.id)
@@ -198,69 +186,86 @@ fun LiveTvScreen(
         }
     }
 
-    // Parental PIN Verification Dialog
-    if (pendingLockedChannel != null) {
-        AlertDialog(
-            onDismissRequest = { pendingLockedChannel = null },
-            title = { Text(tr("Contrôle parental")) },
-            text = {
-                Column {
-                    Text(
-                        text = tr("Entrez le code PIN à 4 chiffres pour déverrouiller « %1 » (PIN par défaut : 0000).", pendingLockedChannel?.name),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    TvEditable(RoundedCornerShape(6.dp)) { field -> OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = { if (it.length <= 4) pinInput = it },
-                        label = { Text(tr("Code PIN Parental")) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        isError = pinError,
-                        modifier = field
-                            .fillMaxWidth()
-                            .testTag("parental_pin_input")
-                    ) }
-                    if (pinError) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = tr("Code PIN incorrect. Veuillez réessayer."),
-                            color = OrientCoralRed,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (onVerifyParentalPin(pinInput)) {
-                            val unlocked = pendingLockedChannel
-                            pendingLockedChannel = null
-                            if (unlocked != null) {
-                                onSelectChannel(unlocked, false)
-                            }
-                        } else {
-                            pinError = true
-                        }
-                    },
-                    modifier = Modifier.testTag("parental_pin_confirm_button")
-                ) {
-                    Text(tr("Déverrouiller"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingLockedChannel = null }) {
-                    Text(tr("Annuler"))
-                }
+    pendingLockedChannel?.let { channel ->
+        ParentalPinDialog(
+            channelName = channel.name,
+            onVerify = onVerifyParentalPin,
+            onDismiss = { pendingLockedChannel = null },
+            onUnlocked = {
+                pendingLockedChannel = null
+                onSelectChannel(channel, false)
             }
         )
-    }}
+    }
+}
+
+/** Bouquets affichés entre « Toutes » et « Favoris ». */
+internal fun liveCategories(catalog: Catalog<LiveChannelEntity>): List<OrientCategory> =
+    listOfNotNull(if (catalog.recent.isNotEmpty()) OrientCategory(HISTORY, catalog.recent.size) else null) +
+        catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
+
+internal fun channelsIn(catalog: Catalog<LiveChannelEntity>, category: String): List<LiveChannelEntity> = when (category) {
+    ALL -> catalog.all
+    FAVORITES -> catalog.favorites
+    HISTORY -> catalog.recent
+    else -> catalog.category(category)
+}
+
+@Composable
+internal fun ParentalPinDialog(channelName: String, onVerify: (String) -> Boolean, onDismiss: () -> Unit, onUnlocked: () -> Unit) {
+    var pinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Contrôle parental")) },
+        text = {
+            Column {
+                Text(
+                    text = tr("Entrez le code PIN à 4 chiffres pour déverrouiller « %1 » (PIN par défaut : 0000).", channelName),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                TvEditable(RoundedCornerShape(6.dp)) { field -> OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { if (it.length <= 4) pinInput = it },
+                    label = { Text(tr("Code PIN Parental")) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    isError = pinError,
+                    modifier = field
+                        .fillMaxWidth()
+                        .testTag("parental_pin_input")
+                ) }
+                if (pinError) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = tr("Code PIN incorrect. Veuillez réessayer."),
+                        color = OrientCoralRed,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (onVerify(pinInput)) onUnlocked() else pinError = true },
+                modifier = Modifier.testTag("parental_pin_confirm_button")
+            ) {
+                Text(tr("Déverrouiller"))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(tr("Annuler"))
+            }
+        }
+    )
+}
 
 // --- CHAÎNES ---
 
 @Composable
-private fun ChannelPanel(
+internal fun ChannelPanel(
     channels: List<LiveChannelEntity>,
     selectedChannelId: Long?,
     listKey: String,
