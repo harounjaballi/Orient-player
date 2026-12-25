@@ -3,7 +3,9 @@ import { Lang, PATHS, translate } from './lang'
 
 const ADDRESS = 'orient-player-client.vercel.app/apk'
 
-type Release = { version?: string; date?: string; size?: string }
+const LIGHT_ADDRESS = 'orient-player-client.vercel.app/apk-leger'
+
+type Release = { version?: string; date?: string; size?: string; lightSize?: string }
 
 /** null : aucune version publiée. Objet vide : GitHub ne répond pas, mais le lien reste valable. */
 async function latestRelease(lang: Lang): Promise<Release | null> {
@@ -14,10 +16,13 @@ async function latestRelease(lang: Lang): Promise<Release | null> {
     const release = await response.json()
     const apk = release.assets.find((asset: { name: string }) => asset.name === 'OrientPlayer.apk')
     if (!apk) return null
+    const light = release.assets.find((asset: { name: string }) => asset.name === 'OrientPlayer-leger.apk')
+    const megabytes = (bytes: number) => `${Math.round(bytes / 1_000_000)} ${lang === 'en' ? 'MB' : 'Mo'}`
     return {
       version: release.tag_name.replace(/^v/, ''),
       date: new Date(release.published_at).toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' }),
-      size: `${Math.round(apk.size / 1_000_000)} ${lang === 'en' ? 'MB' : 'Mo'}`,
+      size: megabytes(apk.size),
+      lightSize: light && megabytes(light.size),
     }
   } catch {
     return {}
@@ -34,7 +39,7 @@ export default async function Download({ lang }: { lang: Lang }) {
       <section className="download">
         <div>
           <h2>{t('Orient Player pour Android', 'Orient Player for Android')}</h2>
-          <p>{t('Un seul fichier pour téléphone, tablette, Android TV et Fire TV. Android 7 ou plus récent.', 'One file for phones, tablets, Android TV and Fire TV. Android 7 or later.')}</p>
+          <p>{t('Un seul fichier pour téléphone, tablette, Android TV et Fire TV. Android 5 ou plus récent.', 'One file for phones, tablets, Android TV and Fire TV. Android 5 or later.')}</p>
           {release ? <>
             <a className="button primary" href="/apk">{t('Télécharger l’APK', 'Download the APK')}</a>
             {release.version && <p className="small">{t(`Version ${release.version} du ${release.date}, ${release.size}`, `Version ${release.version}, ${release.date}, ${release.size}`)}</p>}
@@ -71,6 +76,13 @@ export default async function Download({ lang }: { lang: Lang }) {
           </ol>
         </section>
       </div>
+      {release?.lightSize && <section>
+        <h2>{t('Ancienne box ou télé, ou peu de place', 'Older box or TV, or little storage')}</h2>
+        <p>{t(`Si l’installation est refusée ou si la mémoire est presque pleine, prenez la version légère (${release.lightSize}). Elle a les mêmes fonctions.`, `If the install fails or storage is almost full, use the light version (${release.lightSize}). It has the same features.`)}</p>
+        <p><a className="button" href="/apk-leger">{t('Télécharger la version légère', 'Download the light version')}</a></p>
+        <p className="small">{t('Adresse à taper dans Downloader :', 'Address to type in Downloader:')} <strong className="address">{LIGHT_ADDRESS}</strong></p>
+        <p className="small">{t('Certains appareils très récents n’acceptent que la version complète.', 'Some very recent devices only accept the full version.')}</p>
+      </section>}
       <p>{t('Pour une mise à jour, installez le nouveau fichier par-dessus l’ancien. Vos playlists sont conservées.', 'To update, install the new file over the old one. Your playlists are kept.')}</p>
       <p>{t('Application installée ?', 'App installed?')} <Link href={PATHS.playlist[lang]}>{t('Ajoutez maintenant votre playlist', 'Add your playlist now')}</Link>.</p>
     </main>
