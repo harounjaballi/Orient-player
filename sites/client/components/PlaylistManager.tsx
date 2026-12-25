@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useState } from 'react'
-import { Credentials, Device, Playlist, Protocol, deletePlaylist, errorText, login, savePlaylist } from './api'
+import { Credentials, Device, ListedPlaylist, Playlist, PlaylistEdit, Protocol, deletePlaylist, errorText, login, savePlaylist, unlockPlaylist } from './api'
 import { Lang, PATHS, translate } from './lang'
+import { formatMac } from './mac'
 
 const SESSION_KEY = 'orient-player-session'
 const STATUS: Record<Lang, Record<string, string>> = {
@@ -19,8 +20,11 @@ export default function PlaylistManager({ lang }: { lang: Lang }) {
   const t = translate(lang)
   const [credentials, setCredentials] = useState<Credentials>({ mac: '', key: '' })
   const [device, setDevice] = useState<Device | null>(null)
-  const [playlists, setPlaylists] = useState<Playlist[]>([])
+  const [playlists, setPlaylists] = useState<ListedPlaylist[]>([])
   const [editing, setEditing] = useState<Playlist | 'new' | null>(null)
+  const [pin, setPin] = useState('')
+  // Action qui attend le PIN d'une playlist protégée.
+  const [asking, setAsking] = useState<{ id: string; action: 'edit' | 'delete' } | null>(null)
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -63,8 +67,27 @@ export default function PlaylistManager({ lang }: { lang: Lang }) {
     setDevice(null)
     setPlaylists([])
     setEditing(null)
+    setAsking(null)
+    setPin('')
     setMessage(null)
     setCredentials({ mac: '', key: '' })
+  }
+
+  const edit = (playlist: Playlist | 'new', currentPin = '') => {
+    setPin(currentPin)
+    setAsking(null)
+    setEditing(playlist)
+  }
+
+  async function remove(playlist: ListedPlaylist, currentPin = '') {
+    if (!window.confirm(`${t('Supprimer cette playlist ?', 'Delete this playlist?')} ${playlist.name}`)) return
+    await run(async () => {
+      await deletePlaylist(credentials, playlist.id, currentPin)
+      setAsking(null)
+      setEditing(null)
+      await load(credentials)
+      setMessage({ text: t('Playlist supprimée.', 'Playlist deleted.'), ok: true })
+    })
   }
 
   const notice = message && <p role="status" className={`notice ${message.ok ? 'ok' : 'bad'}`}>{message.text}</p>
@@ -85,8 +108,8 @@ export default function PlaylistManager({ lang }: { lang: Lang }) {
           {notice}
           <form onSubmit={(event) => { event.preventDefault(); run(() => load(credentials)) }}>
             <label>{t('Adresse MAC', 'MAC address')}
-              <input required className="mono" placeholder="00:1A:79:00:00:00" autoComplete="off" value={credentials.mac}
-                onChange={(event) => setCredentials({ ...credentials, mac: event.target.value.toUpperCase() })} />
+              <input required minLength={17} className="mono" placeholder="00:1A:79:00:00:00" autoComplete="off" value={credentials.mac}
+                onChange={(event) => setCredentials({ ...credentials, mac: formatMac(event.target.value) })} />
             </label>
             <label>{t('Clé appareil (6 chiffres)', 'Device key (6 digits)')}
               <input required className="mono" inputMode="numeric" pattern="[0-9]{6}" autoComplete="off" value={credentials.key}
@@ -120,14 +143,14 @@ export default function PlaylistManager({ lang }: { lang: Lang }) {
 
       <div className="row between">
         <h2>{t('Mes playlists', 'My playlists')}</h2>
-        {editing === null && <button className="primary" onClick={() => setEditing('new')}>{t('Ajouter une playlist', 'Add a playlist')}</button>}
+        {editing === null && <button className="primary" onClick={() => edit('new')}>{t('Ajouter une playlist', 'Add a playlist')}</button>}
       </div>
 
       {editing !== null && (
         <PlaylistForm lang={lang} key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} busy={busy}
           onCancel={() => setEditing(null)}
           onSave={(playlist) => run(async () => {
-            await savePlaylist(credentials, playlist, editing === 'new' ? null : editing.id)
+            await savePlaylist(credentials, playlist, editing === 'new' ? null : editing.id, pin)
             await load(credentials)
             setEditing(null)
             setMessage({ text: t('Playlist enregistrée. Dans l’application, ouvrez Mes playlists puis Actualiser pour la recevoir tout de suite.', 'Playlist saved. To get it right away, open the playlists screen in the app and refresh.'), ok: true })
@@ -140,23 +163,40 @@ export default function PlaylistManager({ lang }: { lang: Lang }) {
           <div className="row between">
             <div>
               <h3>{playlist.name}</h3>
-              <p className="muted small">{PROTOCOLS[lang][playlist.protocol]}, {hostOf(playlist.server_url)}</p>
+              <p className="muted small">{PROTOCOLS[lang][playlist.protocol]}, {playlist.server_url === undefined ? t('protégée par un PIN', 'PIN protected') : hostOf(playlist.server_url)}</p>
             </div>
             <div className="row">
-              <button disabled={busy} onClick={() => setEditing(playlist)}>{t('Modifier', 'Edit')}</button>
-              <button disabled={busy} className="danger" onClick={() => {
-                if (!window.confirm(`${t('Supprimer cette playlist ?', 'Delete this playlist?')} ${playlist.name}`)) return
-                run(async () => {
-                  await deletePlaylist(credentials, playlist.id)
-                  await load(credentials)
-                  setMessage({ text: t('Playlist supprimée.', 'Playlist deleted.'), ok: true })
-                })
-              }}>{t('Supprimer', 'Delete')}</button>
+              <button disabled={busy} onClick={() => playlist.server_url === undefined ? setAsking({ id: playlist.id, action: 'edit' }) : edit(playlist)}>{t('Modifier', 'Edit')}</button>
+              <button disabled={busy} className="danger" onClick={() => playlist.protected ? setAsking({ id: playlist.id, action: 'delete' }) : remove(playlist)}>{t('Supprimer', 'Delete')}</button>
             </div>
           </div>
+          {asking?.id === playlist.id && (
+            <PinForm key={asking.action} lang={lang} busy={busy} action={asking.action} onCancel={() => setAsking(null)}
+              onPin={(value) => asking.action === 'delete' ? remove(playlist, value)
+                : run(async () => edit(await unlockPlaylist(credentials, playlist.id, value), value))} />
+          )}
         </section>
       ))}
     </main>
+  )
+}
+
+function PinForm({ lang, busy, action, onPin, onCancel }: {
+  lang: Lang; busy: boolean; action: 'edit' | 'delete'; onPin: (pin: string) => void; onCancel: () => void
+}) {
+  const t = translate(lang)
+  const [value, setValue] = useState('')
+  return (
+    <form className="pin" onSubmit={(event) => { event.preventDefault(); onPin(value) }}>
+      <label>{action === 'edit' ? t('PIN pour modifier cette playlist', 'PIN to edit this playlist') : t('PIN pour supprimer cette playlist', 'PIN to delete this playlist')}
+        <input autoFocus required className="mono" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" title={t('4 chiffres', '4 digits')}
+          value={value} onChange={(event) => setValue(event.target.value)} />
+      </label>
+      <div className="row">
+        <button className="primary" disabled={busy}>{t('Valider', 'Confirm')}</button>
+        <button type="button" onClick={onCancel}>{t('Annuler', 'Cancel')}</button>
+      </div>
+    </form>
   )
 }
 
@@ -165,10 +205,12 @@ function hostOf(url: string) {
 }
 
 function PlaylistForm({ lang, initial, busy, onSave, onCancel }: {
-  lang: Lang; initial: Playlist | null; busy: boolean; onSave: (playlist: Omit<Playlist, 'id'>) => void; onCancel: () => void
+  lang: Lang; initial: Playlist | null; busy: boolean; onSave: (playlist: PlaylistEdit) => void; onCancel: () => void
 }) {
   const t = translate(lang)
   const [protocol, setProtocol] = useState<Protocol>(initial?.protocol ?? 'XTREAM')
+
+  const [removePin, setRemovePin] = useState(false)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -176,7 +218,8 @@ function PlaylistForm({ lang, initial, busy, onSave, onCancel }: {
     const value = (name: string) => String(data.get(name) ?? '').trim()
     onSave({
       name: value('name'), protocol, server_url: value('server_url'),
-      username: value('username'), password: value('password'), stalker_mac: value('stalker_mac').toUpperCase(),
+      username: value('username'), password: value('password'), stalker_mac: value('stalker_mac'),
+      newPin: removePin ? '' : value('new_pin') || null,
     })
   }
 
@@ -198,8 +241,13 @@ function PlaylistForm({ lang, initial, busy, onSave, onCancel }: {
         <label>{t('Mot de passe', 'Password')}<input name="password" type="password" required autoComplete="new-password" defaultValue={initial?.password} /></label>
       </>}
       {protocol === 'STALKER' && (
-        <label>{t('Adresse MAC du portail (vide : celle de l’application)', 'Portal MAC address (empty: the app’s own)')}<input name="stalker_mac" className="mono" defaultValue={initial?.stalker_mac} /></label>
+        <label>{t('Adresse MAC du portail (vide : celle de l’application)', 'Portal MAC address (empty: the app’s own)')}<input name="stalker_mac" className="mono" autoComplete="off" onChange={(event) => { event.target.value = formatMac(event.target.value) }} defaultValue={initial?.stalker_mac} /></label>
       )}
+      {!removePin && <label>{initial?.protected ? t('Nouveau PIN (vide : garder l’actuel)', 'New PIN (empty: keep the current one)') : t('PIN à 4 chiffres (facultatif)', '4-digit PIN (optional)')}
+        <input name="new_pin" className="mono" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" title={t('4 chiffres', '4 digits')} />
+      </label>}
+      {initial?.protected && <label className="check"><input type="checkbox" checked={removePin} onChange={(event) => setRemovePin(event.target.checked)} />{t('Retirer le PIN', 'Remove the PIN')}</label>}
+      <p className="muted small">{t('Avec un PIN, personne ne peut voir, modifier ou supprimer cette playlist sur ce site sans le connaître. PIN oublié : supprimez la playlist dans l’application, puis ajoutez-la de nouveau.', 'With a PIN, nobody can view, edit or delete this playlist on this site without it. Forgot the PIN? Delete the playlist in the app, then add it again.')}</p>
       <p className="muted small">{t('Ajoutez uniquement une playlist que vous avez le droit d’utiliser.', 'Only add a playlist you have the right to use.')}</p>
       <div className="row">
         <button className="primary" disabled={busy}>{busy ? t('Enregistrement…', 'Saving…') : t('Enregistrer', 'Save')}</button>

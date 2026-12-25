@@ -46,6 +46,10 @@ create table if not exists public.op_playlists (
   updated_at timestamptz not null default now()
 );
 create index if not exists op_playlists_mac_idx on public.op_playlists (mac);
+-- PIN facultatif d'une playlist : sur le site, il protège sa lecture, sa modification et sa suppression.
+alter table public.op_playlists add column if not exists pin_hash text;
+alter table public.op_playlists add column if not exists pin_failures int not null default 0;
+alter table public.op_playlists add column if not exists pin_locked_until timestamptz;
 
 create table if not exists public.op_logs (
   id bigint generated always as identity primary key,
@@ -101,6 +105,38 @@ language sql stable set search_path = '' as $$
   ) order by created_at), '[]'::jsonb)
   from public.op_playlists where mac = p_mac
 $$;
+
+-- Playlists vues du site : une playlist protégée n'y montre que son nom et son type tant que le PIN n'est pas donné.
+create or replace function public.op_client_playlists_json(p_mac text) returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(case when pin_hash is not null
+    then jsonb_build_object('id', id, 'name', name, 'protocol', protocol, 'protected', true)
+    else jsonb_build_object('id', id, 'name', name, 'protocol', protocol, 'protected', false, 'server_url', server_url,
+      'username', username, 'password', password, 'stalker_mac', stalker_mac) end order by created_at), '[]'::jsonb)
+  from public.op_playlists where mac = p_mac
+$$;
+
+-- Vérifie le PIN d'une playlist. 5 erreurs = 15 minutes de blocage pour cette playlist.
+create or replace function public.op_pin_check(p_mac text, p_id uuid, p_pin text) returns text
+language plpgsql set search_path = '' as $$
+declare p public.op_playlists;
+begin
+  select * into p from public.op_playlists where id = p_id and mac = p_mac for update;
+  if not found then return 'not_found'; end if;
+  if p.pin_hash is null then return 'ok'; end if;
+  if p.pin_locked_until > now() then return 'pin_locked'; end if;
+  if p.pin_hash = public.op_hash(p.id || ':' || coalesce(p_pin, '')) then
+    if p.pin_failures > 0 then
+      update public.op_playlists set pin_failures = 0, pin_locked_until = null where id = p.id;
+    end if;
+    return 'ok';
+  end if;
+  update public.op_playlists
+  set pin_failures = case when p.pin_failures >= 4 then 0 else p.pin_failures + 1 end,
+      pin_locked_until = case when p.pin_failures >= 4 then now() + interval '15 minutes' end
+  where id = p.id;
+  return 'wrong_pin';
+end $$;
 
 create or replace function public.op_device_json(d public.op_devices) returns jsonb
 language sql stable set search_path = '' as $$
@@ -307,25 +343,49 @@ declare v text := public.op_client_check(p_mac, p_key); d public.op_devices;
 begin
   if v <> 'ok' then return jsonb_build_object('ok', false, 'error', v); end if;
   select * into d from public.op_devices where mac = upper(trim(p_mac));
-  return jsonb_build_object('ok', true, 'device', public.op_device_json(d), 'playlists', public.op_playlists_json(d.mac));
+  return jsonb_build_object('ok', true, 'device', public.op_device_json(d), 'playlists', public.op_client_playlists_json(d.mac));
 end $$;
 
+create or replace function public.client_unlock_playlist(p_mac text, p_key text, p_id uuid, p_pin text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v text := public.op_client_check(p_mac, p_key);
+begin
+  if v = 'ok' then v := public.op_pin_check(upper(trim(p_mac)), p_id, p_pin); end if;
+  if v <> 'ok' then return jsonb_build_object('ok', false, 'error', v); end if;
+  return jsonb_build_object('ok', true, 'playlist', (
+    select jsonb_build_object('id', id, 'name', name, 'protocol', protocol, 'protected', pin_hash is not null,
+      'server_url', server_url, 'username', username, 'password', password, 'stalker_mac', stalker_mac)
+    from public.op_playlists where id = p_id));
+end $$;
+
+-- p_pin : PIN actuel. p_new_pin : null le garde, '' le retire, 4 chiffres le changent.
+drop function if exists public.client_save_playlist(text, text, uuid, text, text, text, text, text, text);
 create or replace function public.client_save_playlist(
   p_mac text, p_key text, p_id uuid, p_name text, p_protocol text, p_server_url text,
-  p_username text, p_password text, p_stalker_mac text
+  p_username text, p_password text, p_stalker_mac text, p_pin text default null, p_new_pin text default null
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare v text := public.op_client_check(p_mac, p_key);
+declare v text := public.op_client_check(p_mac, p_key); r jsonb;
 begin
+  if v = 'ok' and p_id is not null then v := public.op_pin_check(upper(trim(p_mac)), p_id, p_pin); end if;
   if v <> 'ok' then return jsonb_build_object('ok', false, 'error', v); end if;
-  return public.op_save_playlist(upper(trim(p_mac)), 'Site client', p_id, p_name, p_protocol, p_server_url,
-                                 p_username, p_password, p_stalker_mac);
+  if p_new_pin <> '' and p_new_pin !~ '^[0-9]{4}$' then return jsonb_build_object('ok', false, 'error', 'invalid_pin'); end if;
+  r := public.op_save_playlist(upper(trim(p_mac)), 'Site client', p_id, p_name, p_protocol, p_server_url,
+                               p_username, p_password, p_stalker_mac);
+  if (r ->> 'ok')::boolean and p_new_pin is not null then
+    update public.op_playlists
+    set pin_hash = case when p_new_pin <> '' then public.op_hash(id || ':' || p_new_pin) end, pin_failures = 0, pin_locked_until = null
+    where id = (r ->> 'id')::uuid;
+  end if;
+  return r;
 end $$;
 
-create or replace function public.client_delete_playlist(p_mac text, p_key text, p_id uuid) returns jsonb
+drop function if exists public.client_delete_playlist(text, text, uuid);
+create or replace function public.client_delete_playlist(p_mac text, p_key text, p_id uuid, p_pin text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare v text := public.op_client_check(p_mac, p_key);
 begin
+  if v = 'ok' then v := public.op_pin_check(upper(trim(p_mac)), p_id, p_pin); end if;
   if v <> 'ok' then return jsonb_build_object('ok', false, 'error', v); end if;
   return public.op_delete_playlist(upper(trim(p_mac)), 'Site client', p_id);
 end $$;
@@ -470,7 +530,7 @@ begin
           or p.proname like 'client\_%' or p.proname like 'admin\_%')
       and p.proname = any (array['op_hash','op_mfa_ok','op_allow_new_device','op_status','op_playlists_json','op_device_json','op_save_playlist',
         'op_delete_playlist','op_device_ok','op_client_check','op_is_admin','device_sync','device_save_playlist',
-        'device_delete_playlist','client_login','client_save_playlist','client_delete_playlist','admin_overview',
+        'device_delete_playlist','op_client_playlists_json','op_pin_check','client_unlock_playlist','client_login','client_save_playlist','client_delete_playlist','admin_overview',
         'admin_set_subscription','admin_update_device','admin_delete_device','admin_set_trial_days',
         'client_contact','admin_delete_message','admin_capacity','admin_set_server_plan'])
   loop
