@@ -3,6 +3,7 @@
 import { FormEvent, useState } from 'react'
 import { errorText, sendMessage } from './api'
 import { Lang, translate } from './lang'
+import { formatMac } from './mac'
 
 export default function ContactForm({ lang }: { lang: Lang }) {
   const t = translate(lang)
@@ -17,7 +18,7 @@ export default function ContactForm({ lang }: { lang: Lang }) {
     setState('busy')
     setError('')
     try {
-      await sendMessage(value('name'), value('contact'), value('mac').toUpperCase(), value('message'))
+      await sendMessage(value('name'), value('contact'), value('mac'), value('message'))
       setState('sent')
     } catch (failure) {
       setError(errorText(failure, lang))
@@ -40,7 +41,7 @@ export default function ContactForm({ lang }: { lang: Lang }) {
       {error && <p role="alert" className="notice bad">{error}</p>}
       <label>{t('Votre nom', 'Your name')}<input name="name" required maxLength={80} autoComplete="name" /></label>
       <label>{t('E-mail ou numéro WhatsApp', 'Email or WhatsApp number')}<input name="contact" required maxLength={120} /></label>
-      <label>{t('Adresse MAC (facultatif)', 'MAC address (optional)')}<input name="mac" className="mono" maxLength={17} placeholder="00:1A:79:00:00:00" autoComplete="off" /></label>
+      <label>{t('Adresse MAC (facultatif)', 'MAC address (optional)')}<input name="mac" className="mono" onChange={(event) => { event.target.value = formatMac(event.target.value) }} placeholder="00:1A:79:00:00:00" autoComplete="off" /></label>
       <label>Message<textarea name="message" required maxLength={2000} rows={6} /></label>
       <input name="site" className="trap" tabIndex={-1} autoComplete="off" aria-hidden="true" />
       <button className="primary" disabled={state === 'busy'}>{state === 'busy' ? t('Envoi…', 'Sending…') : t('Envoyer le message', 'Send message')}</button>

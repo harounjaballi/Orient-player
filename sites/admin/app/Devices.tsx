@@ -10,9 +10,12 @@ export default function Devices({ panel, busy, act }: { panel: Panel; busy: bool
 
   const visible = useMemo(() => {
     const text = search.trim().toLowerCase()
+    // La MAC se cherche aussi sans les « : ».
+    const digits = text.replace(/[:\s-]/g, '')
     return devices.filter((device) =>
       (!filter || device.status === filter) &&
-      (!text || [device.mac, device.client_name, device.activation_code, device.model, device.owner_name].some((value) => value?.toLowerCase().includes(text))))
+      (!text || [device.mac, device.client_name, device.activation_code, device.model, device.owner_name].some((value) => value?.toLowerCase().includes(text)) ||
+        (digits !== '' && device.mac.replaceAll(':', '').toLowerCase().includes(digits))))
   }, [devices, filter, search])
 
   return <>
