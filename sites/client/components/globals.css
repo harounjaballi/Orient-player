@@ -101,3 +101,5 @@ footer { margin-top: auto; background: var(--night); color: #c4ccf6; font-size: 
 @media (max-width: 400px) { .top nav { margin-inline: -5px; width: calc(100% + 10px); } nav a { padding-inline: 5px; } }
 @media (max-width: 350px) { nav { flex-wrap: wrap; justify-content: flex-start; } }
 .pin { margin-top: 18px; } .check { display: flex; align-items: center; gap: 10px; } .check input { width: auto; }
+/* Masqué sans être un champ « mot de passe » : le navigateur ne propose pas de l'enregistrer à la place de la clé de l'appareil. */
+.secret { -webkit-text-security: disc; }
