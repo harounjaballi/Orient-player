@@ -27,6 +27,7 @@ export default function PlaylistManager({ lang }: { lang: Lang }) {
   const [asking, setAsking] = useState<{ id: string; action: 'edit' | 'delete' } | null>(null)
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [keyVisible, setKeyVisible] = useState(false)
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -106,15 +107,16 @@ export default function PlaylistManager({ lang }: { lang: Lang }) {
         </div>
         <section className="panel">
           {notice}
-          <form onSubmit={(event) => { event.preventDefault(); run(() => load(credentials)) }}>
+          <form onSubmit={(event) => { event.preventDefault(); run(async () => { await load(credentials); offerToRemember(credentials) }) }}>
             <label>{t('Adresse MAC', 'MAC address')}
-              <input required minLength={17} className="mono" placeholder="00:1A:79:00:00:00" autoComplete="off" value={credentials.mac}
+              <input required minLength={17} name="mac" className="mono" placeholder="00:1A:79:00:00:00" autoComplete="username" value={credentials.mac}
                 onChange={(event) => setCredentials({ ...credentials, mac: formatMac(event.target.value) })} />
             </label>
             <label>{t('Clé appareil (6 chiffres)', 'Device key (6 digits)')}
-              <input required className="mono" inputMode="numeric" pattern="[0-9]{6}" autoComplete="off" value={credentials.key}
+              <input required name="key" type={keyVisible ? 'text' : 'password'} className="mono" inputMode="numeric" pattern="[0-9]{6}" autoComplete="current-password" value={credentials.key}
                 onChange={(event) => setCredentials({ ...credentials, key: event.target.value.trim() })} />
             </label>
+            <label className="check"><input type="checkbox" checked={keyVisible} onChange={(event) => setKeyVisible(event.target.checked)} />{t('Afficher la clé', 'Show the key')}</label>
             <button className="primary" disabled={busy}>{busy ? t('Connexion…', 'Signing in…') : t('Se connecter', 'Sign in')}</button>
           </form>
         </section>
@@ -189,7 +191,7 @@ function PinForm({ lang, busy, action, onPin, onCancel }: {
   return (
     <form className="pin" onSubmit={(event) => { event.preventDefault(); onPin(value) }}>
       <label>{action === 'edit' ? t('PIN pour modifier cette playlist', 'PIN to edit this playlist') : t('PIN pour supprimer cette playlist', 'PIN to delete this playlist')}
-        <input autoFocus required className="mono" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" title={t('4 chiffres', '4 digits')}
+        <input autoFocus required className="mono secret" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" title={t('4 chiffres', '4 digits')}
           value={value} onChange={(event) => setValue(event.target.value)} />
       </label>
       <div className="row">
@@ -198,6 +200,12 @@ function PinForm({ lang, busy, action, onPin, onCancel }: {
       </div>
     </form>
   )
+}
+
+/** Propose au navigateur d'enregistrer la MAC et la clé, comme un compte. Chrome et Edge seulement ; les autres le proposent d'eux-mêmes. */
+function offerToRemember({ mac, key }: Credentials) {
+  const Credential = (window as unknown as { PasswordCredential?: new (data: { id: string; password: string }) => globalThis.Credential }).PasswordCredential
+  if (Credential) navigator.credentials.store(new Credential({ id: mac, password: key })).catch(() => {})
 }
 
 function hostOf(url: string) {
@@ -238,7 +246,7 @@ function PlaylistForm({ lang, initial, busy, onSave, onCancel }: {
       </label>
       {protocol === 'XTREAM' && <>
         <label>{t('Nom d’utilisateur', 'Username')}<input name="username" required autoComplete="off" defaultValue={initial?.username} /></label>
-        <label>{t('Mot de passe', 'Password')}<input name="password" type="password" required autoComplete="new-password" defaultValue={initial?.password} /></label>
+        <label>{t('Mot de passe', 'Password')}<input name="password" className="secret" required autoComplete="off" defaultValue={initial?.password} /></label>
       </>}
       {protocol === 'STALKER' && (
         <label>{t('Adresse MAC du portail (vide : celle de l’application)', 'Portal MAC address (empty: the app’s own)')}<input name="stalker_mac" className="mono" autoComplete="off" onChange={(event) => { event.target.value = formatMac(event.target.value) }} defaultValue={initial?.stalker_mac} /></label>

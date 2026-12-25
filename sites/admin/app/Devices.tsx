@@ -1,6 +1,6 @@
 'use client'
 
-import { FormEvent, useMemo, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { Act, dateTime, Device, errorText, Me, OFFERS, Panel, points, STATUS, supabase, until } from './shared'
 
 export default function Devices({ panel, busy, act }: { panel: Panel; busy: boolean; act: Act }) {
@@ -19,7 +19,7 @@ export default function Devices({ panel, busy, act }: { panel: Panel; busy: bool
   }, [devices, filter, search])
 
   return <>
-    <ActivateByMac me={me} busy={busy} act={act} />
+    <ActivateByMac me={me} devices={devices} busy={busy} act={act} />
     <div className="stats">
       <button aria-pressed={filter === ''} onClick={() => setFilter('')}><b>{devices.length}</b>Tous</button>
       {Object.entries(STATUS).map(([status, label]) => (
@@ -45,13 +45,28 @@ const activate = (mac: string, plan: string, name: string | null) =>
 
 const price = (me: Me, cost: number) => me.role === 'SUPER' ? '' : ` : ${points(cost)}`
 
+const RECENT_KEY = 'orient-player-recent-macs'
+const readRecent = (): string[] => {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') } catch { return [] }
+}
+
 /** Le revendeur vérifie d'abord l'appareil, pour ne pas dépenser ses points sur une adresse mal recopiée. */
-function ActivateByMac({ me, busy, act }: { me: Me; busy: boolean; act: Act }) {
+function ActivateByMac({ me, devices, busy, act }: { me: Me; devices: Device[]; busy: boolean; act: Act }) {
   const [mac, setMac] = useState('')
   const [name, setName] = useState('')
   const [found, setFound] = useState<Device | null>(null)
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
+
+  const [recent, setRecent] = useState<string[]>([])
+  useEffect(() => setRecent(readRecent()), [])
+
+  // Adresses vérifiées récemment sur cet ordinateur, puis clients déjà connus.
+  const suggestions = useMemo(() => {
+    const known = new Map(devices.map((device) => [device.mac, device.client_name || device.model]))
+    return [...new Set([...recent, ...known.keys()])].filter((item) => item !== mac && item.includes(mac)).slice(0, 20)
+      .map((item) => ({ mac: item, label: known.get(item) || undefined }))
+  }, [devices, recent, mac])
 
   function type(value: string) {
     // Les « : » s'ajoutent tout seuls.
@@ -69,6 +84,9 @@ function ActivateByMac({ me, busy, act }: { me: Me; busy: boolean; act: Act }) {
     else {
       setFound(data.device)
       setName(data.device.client_name)
+      const latest = [data.device.mac, ...readRecent().filter((item) => item !== data.device.mac)].slice(0, 10)
+      setRecent(latest)
+      try { localStorage.setItem(RECENT_KEY, JSON.stringify(latest)) } catch {}
     }
     setChecking(false)
   }
@@ -78,7 +96,8 @@ function ActivateByMac({ me, busy, act }: { me: Me; busy: boolean; act: Act }) {
       <h2 style={{ marginTop: 0 }}>Activer un client</h2>
       <form className="inline" onSubmit={check}>
         <label>Adresse MAC affichée dans l’application
-          <input className="mono" value={mac} onChange={(event) => type(event.target.value)} placeholder="00:1A:79:00:00:00" required minLength={17} autoComplete="off" />
+          <input className="mono" value={mac} onChange={(event) => type(event.target.value)} placeholder="00:1A:79:00:00:00" required minLength={17} name="mac" list="known-macs" />
+          <datalist id="known-macs">{suggestions.map((item) => <option key={item.mac} value={item.mac} label={item.label} />)}</datalist>
         </label>
         <button disabled={checking || busy}>{checking ? 'Vérification…' : 'Vérifier l’appareil'}</button>
       </form>
