@@ -14,7 +14,7 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.orientplayer.vqrxmk"
-    minSdk = 24
+    minSdk = 21 // Android 5 : anciennes box et télés
     targetSdk = 36
     // Augmente à chaque compilation GitHub, pour qu'un nouvel APK s'installe par-dessus l'ancien.
     val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
@@ -79,6 +79,15 @@ android {
       useLegacyPackaging = true
       // TV, box et téléphones sont en ARM ; sur x86 (émulateurs), l'app garde ExoPlayer seul.
       excludes += listOf("lib/x86/libvlc*.so", "lib/x86_64/libvlc*.so", "lib/x86/libc++_shared.so", "lib/x86_64/libc++_shared.so")
+    }
+  }
+  // En plus de l'APK complet, un APK léger pour les box et télés qui ont peu de place (processeurs ARM 32 bits).
+  splits {
+    abi {
+      isEnable = true
+      reset()
+      include("armeabi-v7a")
+      isUniversalApk = true
     }
   }
   testOptions {

@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.core.OldDeviceCertificates
 import com.example.core.i18n.tr
 import android.util.Base64
 import android.util.JsonReader
@@ -40,7 +41,7 @@ data class ParsedPlaylistData(
 )
 
 object IptvProtocolService {
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = OldDeviceCertificates.applyTo(OkHttpClient.Builder())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
