@@ -1,6 +1,11 @@
 package com.example
 
 import org.junit.Assert.assertFalse
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.width
+import org.junit.Assert.assertTrue
 import com.sun.net.httpserver.HttpServer
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
@@ -194,6 +199,33 @@ class ScreensTest {
         rule.onNodeWithText("(4)").assertExists()
         rule.onNodeWithText("Radio 6").assertExists()
         rule.onNodeWithText("Radio 2").assertDoesNotExist()
+    }
+
+    /** Un nom trop long défile vers la gauche jusqu'à sa fin ; un nom court ne bouge pas. */
+    @Test
+    fun unNomDeChaineTropLongDefile() {
+        fun scrollOf(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].let { it.value() to it.maxValue() }
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.width(220.dp)) {
+                    for ((tag, name) in listOf("court" to "France 2", "long" to "FR - Canal+ Sport 360 Ultra HD 4K HEVC (secours 2)", "arabe" to "قناة الجزيرة الرياضية الإخبارية المباشرة عالية الجودة")) {
+                        com.example.ui.screens.ScrollingLabel(name, 11.sp, androidx.compose.ui.text.font.FontWeight.Medium, scrolls = true, androidx.compose.ui.Modifier.width(120.dp).testTag(tag))
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(600)
+        assertEquals(0f to 0f, scrollOf("court"))
+        assertEquals(0f, scrollOf("long").first)
+        assertEquals(scrollOf("arabe").second, scrollOf("arabe").first)
+        rule.mainClock.advanceTimeBy(900)
+        assertTrue(scrollOf("long").let { (value, max) -> value > 0f && value < max })
+        val duration = scrollOf("long").second / 2 / 45 * 1_000 // écran à 2 points par dp
+        rule.mainClock.advanceTimeBy(duration.toLong())
+        assertEquals(scrollOf("long").second, scrollOf("long").first)
+        rule.mainClock.autoAdvance = true
+        rule.runOnUiThread { rule.activity.setContent {} }
     }
 
     @Test

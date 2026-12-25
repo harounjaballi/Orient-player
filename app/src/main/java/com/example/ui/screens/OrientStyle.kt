@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.ScrollState
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.example.ui.theme.TvFocusIndication
@@ -701,6 +707,36 @@ internal fun Label(
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
     )
+}
+
+private const val SCROLL_PAUSE_MS = 1_000L
+private const val SCROLL_DP_PER_SECOND = 45
+
+/** Si [scrolls], un texte trop long défile vers la gauche pour être lu en entier, puis recommence (vers la droite en arabe). */
+@Composable
+internal fun ScrollingLabel(text: String, size: TextUnit, weight: FontWeight, scrolls: Boolean, modifier: Modifier = Modifier) {
+    if (!scrolls) return Label(text, size, weight, modifier = modifier)
+    val scroll = remember(text) { ScrollState(0) }
+    val density = LocalDensity.current
+    LaunchedEffect(scroll) {
+        val hidden = snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
+        if (hidden == 0) return@LaunchedEffect
+        val isArabic = text.firstNotNullOfOrNull {
+            when (it.directionality) {
+                CharDirectionality.LEFT_TO_RIGHT -> false
+                CharDirectionality.RIGHT_TO_LEFT, CharDirectionality.RIGHT_TO_LEFT_ARABIC -> true
+                else -> null
+            }
+        } == true
+        val duration = with(density) { (hidden.toDp().value / SCROLL_DP_PER_SECOND * 1_000).toInt() }
+        while (true) {
+            scroll.scrollTo(if (isArabic) hidden else 0)
+            delay(SCROLL_PAUSE_MS)
+            scroll.animateScrollTo(if (isArabic) 0 else hidden, tween(duration, easing = LinearEasing))
+            delay(SCROLL_PAUSE_MS)
+        }
+    }
+    Label(text, size, weight, modifier = modifier.horizontalScroll(scroll, enabled = false))
 }
 
 internal fun Modifier.panel(brush: Brush = PanelBrush): Modifier = this
