@@ -103,6 +103,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val selectedHomeCardIndex by viewModel.selectedHomeCardIndex.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val sectionSearch by viewModel.sectionSearch.collectAsStateWithLifecycle()
+    fun sectionQuery(tab: OrientNavTab) = sectionSearch?.takeIf { it.first == tab }?.second.orEmpty()
     val selectedLiveCat by viewModel.selectedLiveCategory.collectAsStateWithLifecycle()
     val selectedMovieCat by viewModel.selectedMovieCategory.collectAsStateWithLifecycle()
     val selectedSeriesCat by viewModel.selectedSeriesCategory.collectAsStateWithLifecycle()
@@ -307,7 +309,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     catalog = liveCatalog,
                     selectedCategory = selectedLiveCat,
                     selectedChannel = selectedChannel,
-                    searchQuery = searchQuery,
+                    searchQuery = sectionQuery(OrientNavTab.LIVE_TV),
+                    onSearchChange = { viewModel.searchInSection(it) },
                     parentalEnabled = parentalEnabled,
                     isAdultUnlocked = isAdultUnlocked,
                     isImporting = importingPlaylistIds.isNotEmpty(),
@@ -324,7 +327,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 OrientNavTab.MOVIES -> MoviesScreen(
                     catalog = movieCatalog,
                     selectedCategory = selectedMovieCat,
-                    searchQuery = searchQuery,
+                    searchQuery = sectionQuery(OrientNavTab.MOVIES),
+                    onSearchChange = { viewModel.searchInSection(it) },
                     selectedMovie = selectedMovieDetail,
                     isImporting = importingPlaylistIds.isNotEmpty(),
                     tabTitle = { tr(it.titleFr) },
@@ -341,7 +345,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     episodes = selectedEpisodes,
                     episodesMessage = tr(episodesMessage),
                     selectedCategory = selectedSeriesCat,
-                    searchQuery = searchQuery,
+                    searchQuery = sectionQuery(OrientNavTab.SERIES),
+                    onSearchChange = { viewModel.searchInSection(it) },
                     selectedSeries = selectedSeriesDetail,
                     isImporting = importingPlaylistIds.isNotEmpty(),
                     tabTitle = { tr(it.titleFr) },

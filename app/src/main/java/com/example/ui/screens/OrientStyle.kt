@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.core.tween
@@ -340,14 +342,19 @@ internal fun CategoryPanel(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    defaultIcon: ImageVector = Icons.Default.Folder
+    defaultIcon: ImageVector = Icons.Default.Folder,
+    /** Liste à droite. La première ligne est à la hauteur du champ de recherche : la flèche droite irait dans ce champ. */
+    list: FocusRequester? = null
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .panel()
     ) {
-        if (first != null) CategoryRow(first, selected == first.name, defaultIcon) { onSelect(first.name) }
+        if (first != null) {
+            val toList = if (list == null) Modifier else Modifier.focusProperties { right = list }
+            CategoryRow(first, selected == first.name, defaultIcon, toList) { onSelect(first.name) }
+        }
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(categories) { category ->
                 CategoryRow(category, selected == category.name, defaultIcon) { onSelect(category.name) }
@@ -358,11 +365,11 @@ internal fun CategoryPanel(
 }
 
 @Composable
-private fun CategoryRow(category: OrientCategory, selected: Boolean, defaultIcon: ImageVector, onClick: () -> Unit) {
+private fun CategoryRow(category: OrientCategory, selected: Boolean, defaultIcon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val (icon, tint) = remember(category.name, OrientColors.palette) { category.icon ?: categoryIcon(category.name, defaultIcon) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(
                 if (selected) Modifier
@@ -503,11 +510,12 @@ internal fun <T> PosterGrid(
     listKey: String,
     onClick: (T) -> Unit,
     onToggleFavorite: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showSelected: Boolean = true
 ) {
     val gridState = remember(listKey) { LazyGridState() }
     LaunchedEffect(selectedId, gridState) {
-        val index = if (selectedId == null) -1 else items.indexOfFirst { idOf(it) == selectedId }
+        val index = if (selectedId == null || !showSelected) -1 else items.indexOfFirst { idOf(it) == selectedId }
         if (index >= 0 && gridState.layoutInfo.visibleItemsInfo.none { it.index == index }) gridState.scrollToItem(index)
     }
     LazyVerticalGrid(
@@ -678,16 +686,6 @@ internal fun EmptyCatalog(hasContent: Boolean, isImporting: Boolean, emptyMessag
 }
 
 // --- OUTILS ---
-
-/** Résultats de [query] cherchés hors de l'écran : filtrer un très grand catalogue y bloquerait la télécommande. */
-@Composable
-internal fun <T> searched(items: List<T>, query: String, matches: (T, String) -> Boolean): List<T> {
-    var found by remember { mutableStateOf(items) }
-    LaunchedEffect(items, query) {
-        if (query.isNotBlank()) found = withContext(Dispatchers.Default) { items.filter { matches(it, query) } }
-    }
-    return if (query.isBlank()) items else found
-}
 
 @Composable
 internal fun Label(

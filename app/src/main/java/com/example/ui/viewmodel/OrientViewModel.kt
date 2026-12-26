@@ -121,6 +121,10 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
+    /** Rubrique (Live, Films ou Séries) et texte cherché dans celle-ci. */
+    private val _sectionSearch = MutableStateFlow<Pair<OrientNavTab, String>?>(null)
+    val sectionSearch: StateFlow<Pair<OrientNavTab, String>?> = _sectionSearch.asStateFlow()
+
     private val _selectedLiveCategory = MutableStateFlow("Toutes")
     val selectedLiveCategory: StateFlow<String> = _selectedLiveCategory.asStateFlow()
 
@@ -403,6 +407,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectTab(tab: OrientNavTab) {
+        if (tab != _currentTab.value) _sectionSearch.value = null
         _currentTab.value = tab
     }
 
@@ -451,6 +456,19 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
             logoOrPosterUrl = station.logoUrl,
             isLiveChannel = true
         )
+    }
+
+    /** Recherche dans la rubrique affichée. Une nouvelle recherche repart de tous les bouquets. */
+    fun searchInSection(query: String) {
+        val tab = _currentTab.value
+        val isNew = query.isNotEmpty() && _sectionSearch.value?.let { it.first == tab && it.second.isNotEmpty() } != true
+        if (isNew) when (tab) {
+            OrientNavTab.LIVE_TV -> _selectedLiveCategory.value = "Toutes"
+            OrientNavTab.MOVIES -> _selectedMovieCategory.value = "Tous"
+            OrientNavTab.SERIES -> _selectedSeriesCategory.value = "Toutes"
+            else -> {}
+        }
+        _sectionSearch.value = tab to query
     }
 
     fun updateSearchQuery(query: String) {
