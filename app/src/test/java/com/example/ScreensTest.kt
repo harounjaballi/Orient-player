@@ -110,7 +110,7 @@ class ScreensTest {
         waitFor { viewModel.selectedEpisodes.value.isNotEmpty() }
         rule.waitForIdle()
         rule.onNodeWithText("Saison 3").assertExists()
-        rule.onNodeWithText("Pilote").assertExists()
+        rule.onNodeWithText("1. Pilote").assertExists()
         capture("catalogue_series")
     }
 

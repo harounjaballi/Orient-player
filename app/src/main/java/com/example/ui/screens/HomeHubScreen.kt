@@ -538,6 +538,7 @@ fun HomeHubScreen(
                     ) {
                         Icon(Icons.Default.PhoneAndroid, contentDescription = tr("Utiliser le téléphone comme télécommande"), tint = Color.White, modifier = Modifier.size(18.dp))
                     }
+                    Spacer(modifier = Modifier.width(1.dp))
 
                     IconButton(
                         onClick = onOpenSettings,

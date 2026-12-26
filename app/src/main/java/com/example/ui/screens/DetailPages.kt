@@ -93,7 +93,7 @@ internal fun MovieDetailPage(
     onPlay: (VodMovieEntity, Boolean) -> Unit,
     onToggleFavorite: (VodMovieEntity) -> Unit,
     onClose: () -> Unit
-) = DetailPage(movie.id, movie.title, movie.posterUrl, movie.backdropUrl, details, onClose) { focus ->
+) = DetailPage(movie.id, movie.title, movie.posterUrl, movie.backdropUrl, posterHeight = 0.88f, details, onClose) { focus ->
     Heading(
         title = movie.title,
         facts = listOfNotNull(
@@ -133,7 +133,7 @@ internal fun SeriesDetailPage(
     onPlayEpisode: (EpisodeEntity) -> Unit,
     onToggleFavorite: () -> Unit,
     onClose: () -> Unit
-) = DetailPage(series.id, series.title, series.posterUrl, series.backdropUrl, details, onClose) { focus ->
+) = DetailPage(series.id, series.title, series.posterUrl, series.backdropUrl, posterHeight = 0.55f, details, onClose) { focus ->
     val seasons = remember(episodes) { episodes.map { it.seasonNumber }.distinct().sorted() }
     var chosenSeason by remember(series.id) { mutableStateOf<Int?>(null) }
     val season = chosenSeason ?: resumeEpisode?.seasonNumber
@@ -218,6 +218,7 @@ private fun DetailPage(
     title: String,
     posterUrl: String,
     knownBackdrop: String,
+    posterHeight: Float,
     details: MediaDetails?,
     onClose: () -> Unit,
     content: @Composable (focus: Modifier) -> Unit
@@ -228,7 +229,7 @@ private fun DetailPage(
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(NightBlue).then(tvFocus.root).testTag("detail_page")) {
         val scale = (maxHeight.value / PAGE_MIN_HEIGHT).coerceIn(0.7f, 1f)
         val backdrop = details?.backdropUrl.orEmpty().ifEmpty { knownBackdrop.takeIf { it != posterUrl }.orEmpty() }
-        Backdrop(backdrop, posterUrl, title)
+        Backdrop(backdrop, posterUrl, title, posterHeight)
         CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale)) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
@@ -240,7 +241,7 @@ private fun DetailPage(
 
 /** Image large si le fournisseur en a une, sinon l'affiche entière à droite. Le côté du texte est assombri. */
 @Composable
-private fun Backdrop(url: String, posterUrl: String, title: String) {
+private fun Backdrop(url: String, posterUrl: String, title: String, posterHeight: Float) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(modifier = Modifier.fillMaxSize()) {
         if (url.isNotEmpty()) {
@@ -257,7 +258,7 @@ private fun Backdrop(url: String, posterUrl: String, title: String) {
         } else {
             Artwork(
                 posterUrl.imageSize("w780"), title,
-                Modifier.align(Alignment.TopEnd).padding(28.dp).fillMaxHeight(0.62f).aspectRatio(0.7f).clip(RoundedCornerShape(14.dp))
+                Modifier.align(Alignment.TopEnd).padding(28.dp).fillMaxHeight(posterHeight).aspectRatio(0.7f).clip(RoundedCornerShape(14.dp))
             )
         }
     }
