@@ -60,6 +60,8 @@ import com.example.ui.theme.OrientCoralRed
 import com.example.ui.theme.OrientDeepNavy
 import com.example.ui.player.PlayerEngine
 import com.example.ui.player.PlayerEngines
+import com.example.ui.player.IntroMode
+import com.example.ui.player.SeriesPlayback
 import com.example.ui.theme.OrientElectricBlue
 import com.example.ui.theme.OrientSurfaceNavy
 import com.example.ui.theme.OrientTextSecondary
@@ -245,6 +247,42 @@ fun SettingsScreen(
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(tr("Forcer la synchronisation des Playlists & EPG"))
+                    }
+                }
+            }
+        }
+
+        // Séries
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = OrientDeepNavy),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, OrientBorderBlue, RoundedCornerShape(16.dp)).testTag("settings_series")
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(tr("Lire l'épisode suivant automatiquement"), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(tr("À la fin d'un épisode, le suivant commence tout seul."), style = MaterialTheme.typography.bodySmall, color = OrientTextSecondary)
+                        }
+                        Switch(checked = SeriesPlayback.autoNext, onCheckedChange = { SeriesPlayback.chooseAutoNext(it) })
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(tr("Intro des séries"), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(tr("Notez le début et la fin de l'intro avec le bouton Intro du lecteur, une seule fois par série."), style = MaterialTheme.typography.bodySmall, color = OrientTextSecondary)
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        IntroMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = SeriesPlayback.introMode == mode,
+                                onClick = { SeriesPlayback.chooseIntroMode(mode) },
+                                label = { Text(tr(mode.label)) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = OrientElectricBlue, selectedLabelColor = Color.White,
+                                    containerColor = OrientSurfaceNavy, labelColor = OrientTextSecondary
+                                )
+                            )
+                        }
                     }
                 }
             }

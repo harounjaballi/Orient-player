@@ -70,6 +70,8 @@ import com.example.ui.theme.OrientGold
 import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientTurquoise
 import com.example.ui.viewmodel.Catalog
+import com.example.data.remote.MediaDetails
+import com.example.data.remote.imageSize
 import com.example.ui.viewmodel.OrientNavTab
 
 private const val ALL_SERIES = "Toutes"
@@ -91,7 +93,10 @@ fun SeriesScreen(
     onSelectCategory: (String) -> Unit,
     onSelectSeries: (SeriesEntity) -> Unit,
     onPlayEpisode: (SeriesEntity, EpisodeEntity, Boolean) -> Unit,
-    onToggleFavorite: (SeriesEntity) -> Unit
+    onToggleFavorite: (SeriesEntity) -> Unit,
+    details: MediaDetails?,
+    isDetailOpen: Boolean,
+    onOpenDetail: (Boolean) -> Unit
 ) {
     val seriesList = catalog.all
     // La recherche porte sur toute la rubrique ; choisir ensuite un bouquet l'affine.
@@ -100,7 +105,8 @@ fun SeriesScreen(
     val list = remember { FocusRequester() }
     val categories = remember(catalog, results.query, results.items) {
         if (isSearching) resultCategories(results.items) { it.category }
-        else catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
+        else listOf(OrientCategory(WATCHED, catalog.recent.size)).filter { it.count > 0 } +
+            catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
     }
     val category = if (isSearching && categories.none { it.name == selectedCategory }) ALL_SERIES else selectedCategory
     val shown = remember(catalog, results.query, results.items, category) {
@@ -109,6 +115,7 @@ fun SeriesScreen(
         } else when (category) {
             ALL_SERIES -> seriesList
             FAVORITE_SERIES -> catalog.favorites
+            WATCHED -> catalog.recent
             else -> catalog.category(category)
         }
     }
@@ -121,6 +128,14 @@ fun SeriesScreen(
         episodes.find { it.id == current?.lastWatchedEpisodeId } ?: episodes.find { it.resumePositionMs > 0L } ?: episodes.firstOrNull()
     }
     val playResume = { if (current != null && resumeEpisode != null) onPlayEpisode(current, resumeEpisode, true) }
+
+    if (isDetailOpen && current != null) {
+        SeriesDetailPage(
+            current, details, episodes, episodesMessage, resumeEpisode, onPlayResume = playResume,
+            onPlayEpisode = { onPlayEpisode(current, it, true) }, onToggleFavorite = { onToggleFavorite(current) }, onClose = { onOpenDetail(false) }
+        )
+        return
+    }
 
     OrientFrame(
         currentTab = OrientNavTab.SERIES,
@@ -173,6 +188,7 @@ fun SeriesScreen(
             onPlayResume = playResume,
             onPlayEpisode = { onPlayEpisode(current, it, true) },
             onToggleFavorite = { onToggleFavorite(current) },
+            onOpenDetail = { onOpenDetail(true) },
             modifier = Modifier.weight(0.36f)
         )
     }
@@ -187,6 +203,7 @@ private fun SeriesPanel(
     onPlayResume: () -> Unit,
     onPlayEpisode: (EpisodeEntity) -> Unit,
     onToggleFavorite: () -> Unit,
+    onOpenDetail: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val seasons = remember(episodes) { episodes.map { it.seasonNumber }.distinct().sorted() }
@@ -202,7 +219,7 @@ private fun SeriesPanel(
     ) {
         Row(modifier = Modifier.padding(12.dp)) {
             Artwork(
-                series.posterUrl, series.title,
+                series.posterUrl.imageSize("w500"), series.title,
                 Modifier
                     .width(72.dp)
                     .aspectRatio(0.7f)
@@ -273,6 +290,7 @@ private fun SeriesPanel(
             } else {
                 Spacer(modifier = Modifier.weight(1f))
             }
+            DetailButton(onOpenDetail)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier

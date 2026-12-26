@@ -4,7 +4,7 @@ package com.example.ui.viewmodel
 class Catalog<T> private constructor(
     val all: List<T>,
     val favorites: List<T>,
-    /** Chaînes de l'historique ou films commencés, du plus récent au plus ancien. */
+    /** Ce qui a été regardé, du plus récent au plus ancien. */
     val recent: List<T>,
     private val byCategory: Map<String, List<T>>
 ) {

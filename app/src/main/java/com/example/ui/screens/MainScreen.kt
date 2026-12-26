@@ -78,7 +78,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.Manifest
+import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.example.core.ResumeNotification
 import com.example.R
+import com.example.remote.OrientRemote
+import androidx.compose.material.icons.filled.PhoneAndroid
 import com.example.BuildConfig
 import com.example.data.local.DeviceStatus
 import com.example.ui.player.OrientFullscreenVideoPlayer
@@ -98,7 +107,7 @@ import com.example.ui.viewmodel.OrientNavTab
 import com.example.ui.viewmodel.OrientViewModel
 
 @Composable
-fun OrientMainScreen(viewModel: OrientViewModel) {
+fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
     val identity by viewModel.deviceIdentity.collectAsStateWithLifecycle()
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val selectedHomeCardIndex by viewModel.selectedHomeCardIndex.collectAsStateWithLifecycle()
@@ -113,6 +122,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val selectedSeriesDetail by viewModel.selectedSeriesDetail.collectAsStateWithLifecycle()
     val fullscreenPlayback by viewModel.fullscreenPlayback.collectAsStateWithLifecycle()
     val showMacModal by viewModel.showMacActivationModal.collectAsStateWithLifecycle()
+    val showRemotePairing by viewModel.showRemotePairing.collectAsStateWithLifecycle()
     val showQuickMenu by viewModel.showQuickMenuModal.collectAsStateWithLifecycle()
 
     val currentDeviceRecord by viewModel.device.collectAsStateWithLifecycle()
@@ -128,6 +138,9 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     val movieCatalog by viewModel.movieCatalog.collectAsStateWithLifecycle()
     val seriesCatalog by viewModel.seriesCatalog.collectAsStateWithLifecycle()
     val visibleChannels by viewModel.visibleChannels.collectAsStateWithLifecycle()
+    val continueItems by viewModel.continueWatching.collectAsStateWithLifecycle()
+    val isDetailOpen by viewModel.isDetailOpen.collectAsStateWithLifecycle()
+    val seriesDetails by viewModel.seriesDetails.collectAsStateWithLifecycle()
     val recommendedItems by viewModel.recommendedItems.collectAsStateWithLifecycle()
     val radioStations by viewModel.radioStations.collectAsStateWithLifecycle()
     val radiosMessage by viewModel.radiosMessage.collectAsStateWithLifecycle()
@@ -158,6 +171,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
     LaunchedEffect(currentTab) {
         if (currentTab == OrientNavTab.RADIOS || currentTab == OrientNavTab.SEARCH) viewModel.loadRadios()
     }
+
+    AskForReminders(shouldAsk = fullscreenPlayback == null && continueItems.isNotEmpty())
 
     if (showActivation != false) {
         // Null : la base n'est pas encore lue, on garde le fond pour ne pas faire clignoter l'écran d'activation.
@@ -290,6 +305,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                 OrientNavTab.HOME_HUB -> HomeHubScreen(
                     selectedCardIndex = selectedHomeCardIndex,
                     recommendedItems = recommendedItems,
+                    continueItems = continueItems,
+                    onContinue = { viewModel.resumeItem(it) },
                     virtualMac = identity.virtualMac,
                     activePlaylistName = playlists.takeIf { it.isNotEmpty() }?.let { activePlaylist?.name ?: tr("Toutes les playlists") },
                     onFocusCard = { viewModel.selectHomeCardIndex(it) },
@@ -302,6 +319,7 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     onPlayRecommended = { item -> viewModel.openRecommendedItem(item) },
                     onSeeAllRecommended = { viewModel.selectTab(OrientNavTab.MOVIES) },
                     onOpenSettings = { viewModel.selectTab(OrientNavTab.SETTINGS) },
+                    onOpenRemote = { viewModel.setShowRemotePairing(true) },
                     onOpenMacDialog = { viewModel.setShowMacActivationModal(true) }
                 )
 
@@ -337,7 +355,10 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     onSelectCategory = { viewModel.selectMovieCategory(it) },
                     onSelectMovie = { viewModel.openMovieDetail(it) },
                     onPlayMovie = { movie, resume -> viewModel.playMovie(movie, resume) },
-                    onToggleFavorite = { viewModel.toggleMovieFavorite(it) }
+                    onToggleFavorite = { viewModel.toggleMovieFavorite(it) },
+                    isDetailOpen = isDetailOpen,
+                    onOpenDetail = { viewModel.setDetailOpen(it) },
+                    loadDetails = { viewModel.detailsOf(it) }
                 )
 
                 OrientNavTab.SERIES -> SeriesScreen(
@@ -355,7 +376,10 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
                     onSelectCategory = { viewModel.selectSeriesCategory(it) },
                     onSelectSeries = { viewModel.openSeriesDetail(it) },
                     onPlayEpisode = { series, ep, resume -> viewModel.playEpisode(series, ep, resume) },
-                    onToggleFavorite = { viewModel.toggleSeriesFavorite(it) }
+                    onToggleFavorite = { viewModel.toggleSeriesFavorite(it) },
+                    details = seriesDetails?.takeIf { it.first == selectedSeriesDetail?.id }?.second,
+                    isDetailOpen = isDetailOpen,
+                    onOpenDetail = { viewModel.setDetailOpen(it) }
                 )
 
                 OrientNavTab.RADIOS -> RadiosScreen(
@@ -467,6 +491,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
         )
     }
 
+    if (showRemotePairing) RemotePairingDialog(remote) { viewModel.setShowRemotePairing(false) }
+
     if (showQuickMenu) {
         OrientQuickMenuDialog(
             virtualMac = identity.virtualMac,
@@ -475,6 +501,10 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
             onNavigateTab = { tab ->
                 viewModel.setShowQuickMenuModal(false)
                 viewModel.selectTab(tab)
+            },
+            onOpenRemote = {
+                viewModel.setShowQuickMenuModal(false)
+                viewModel.setShowRemotePairing(true)
             },
             activePlaylistName = activePlaylist?.name ?: tr("Toutes les playlists"),
             onChoosePlaylist = {
@@ -525,6 +555,20 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
             onSyncBackend = { viewModel.syncNow() },
             onCopyFeedback = { viewModel.postMessage(it) }
         )
+    }
+}
+
+/** Téléphone, Android 13 et plus : l'autorisation du rappel de reprise est demandée une seule fois, après une lecture interrompue. */
+@Composable
+private fun AskForReminders(shouldAsk: Boolean) {
+    val context = LocalContext.current
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(shouldAsk) {
+        if (!shouldAsk || Build.VERSION.SDK_INT < 33 || !ResumeNotification.isUseful(context)) return@LaunchedEffect
+        val prefs = context.getSharedPreferences("orient_settings_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("reminders_asked", false)) return@LaunchedEffect
+        prefs.edit().putBoolean("reminders_asked", true).apply()
+        runCatching { request.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 }
 
@@ -783,7 +827,8 @@ private fun OrientQuickMenuDialog(
     onNavigateTab: (OrientNavTab) -> Unit,
     activePlaylistName: String,
     onChoosePlaylist: () -> Unit,
-    onOpenMacModal: () -> Unit
+    onOpenMacModal: () -> Unit,
+    onOpenRemote: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -835,6 +880,13 @@ private fun OrientQuickMenuDialog(
                     title = tr("Changer de playlist"),
                     subtitle = tr("Playlist affichée : %1", activePlaylistName),
                     onClick = onChoosePlaylist
+                )
+
+                QuickMenuOptionButton(
+                    icon = Icons.Default.PhoneAndroid,
+                    title = "Orient Remote",
+                    subtitle = tr("Utiliser le téléphone comme télécommande"),
+                    onClick = onOpenRemote
                 )
 
                 QuickMenuOptionButton(

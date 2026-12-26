@@ -21,6 +21,7 @@ import com.example.data.remote.CloudDeviceState
 import com.example.data.remote.CloudPlaylist
 import com.example.data.remote.CloudSyncResult
 import com.example.data.remote.IptvProtocolService
+import com.example.data.remote.MediaDetails
 import com.example.data.remote.ParsedPlaylistData
 import com.example.data.remote.SupabaseService
 import kotlinx.coroutines.Dispatchers
@@ -320,12 +321,19 @@ class OrientRepository(
 
     suspend fun getEpisodes(seriesId: Long): List<EpisodeEntity> = dao.getEpisodesForSeries(seriesId)
 
+    /** Épisode à regarder de chaque série commencée. */
+    val currentEpisodes: Flow<List<EpisodeEntity>> = dao.observeCurrentEpisodes()
+
+    suspend fun loadMovieDetails(movie: VodMovieEntity): MediaDetails? =
+        dao.getPlaylist(movie.playlistId)?.let { IptvProtocolService.fetchXtreamMovieDetails(it, movie) }
+
     /** Renvoie un message d'erreur, ou null si les épisodes sont disponibles. */
-    suspend fun loadEpisodes(series: SeriesEntity): String? {
+    suspend fun loadEpisodes(series: SeriesEntity, onDetails: (MediaDetails) -> Unit = {}): String? {
         if (series.remoteId.isEmpty()) return null
         val playlist = dao.getPlaylist(series.playlistId) ?: return tr("Playlist introuvable")
         return IptvProtocolService.fetchXtreamEpisodes(playlist, series).fold(
-            onSuccess = { episodes ->
+            onSuccess = { (episodes, details) ->
+                if (details != null) onDetails(details)
                 if (episodes.isNotEmpty()) dao.replaceEpisodes(series.id, episodes)
                 if (episodes.isEmpty()) tr("Aucun épisode disponible pour cette série") else null
             },

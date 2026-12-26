@@ -15,6 +15,7 @@ import com.example.ui.theme.rememberTvFocusScope
 import com.example.ui.theme.WavePink
 import com.example.ui.theme.WaveBlue
 import com.example.ui.theme.VioletLight
+import com.example.data.remote.imageSize
 import com.example.ui.theme.Violet
 import com.example.ui.theme.TileBlue
 import com.example.ui.theme.StarBlue
@@ -551,7 +552,7 @@ private fun PosterCard(poster: PosterItem, selected: Boolean, onClick: () -> Uni
                 .fillMaxWidth()
                 .aspectRatio(0.72f)
         ) {
-            Artwork(poster.posterUrl, poster.title, Modifier.fillMaxSize())
+            Artwork(poster.posterUrl.imageSize("w342"), poster.title, Modifier.fillMaxSize())
             if (poster.badge.isNotEmpty()) {
                 Box(
                     modifier = Modifier

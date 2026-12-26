@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Orient Remote</title>
+<style>
+:root{--night:#0b1020;--shell:#151c33;--key:#212b4a;--line:#33406a;--soft:#a9b4d6;--violet:#7a4ff0;--blue:#3f7dff;--gold:#ffb300;--live:#ff5a5f}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--night);color:#fff;font:16px/1.35 system-ui,-apple-system,Roboto,sans-serif;display:flex;justify-content:center;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+svg{width:26px;height:26px;fill:currentColor;display:block}
+#app{width:100%;max-width:430px;min-height:100%;display:flex;flex-direction:column;gap:14px;padding:calc(12px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom))}
+.top{display:flex;gap:10px;align-items:center}
+.top input{flex:1;min-width:0;height:46px;border-radius:23px;border:1px solid var(--line);background:var(--shell);color:#fff;font:inherit;padding:0 18px;-webkit-user-select:text;user-select:text}
+.top input::placeholder{color:var(--soft)}
+.round{width:46px;height:46px;border-radius:50%;background:var(--key);display:grid;place-items:center;flex:none}
+.round:active,.key:active,.bar button:active{background:var(--blue)}
+.on{color:var(--gold)}
+#now{background:var(--shell);border-radius:18px;padding:12px 16px;display:grid;gap:8px}
+#title{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sub{color:var(--soft);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#seek{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+#seek input{flex:1;min-width:0;accent-color:var(--blue)}
+.play{display:flex;justify-content:center;gap:16px}
+.play .round:nth-child(2){background:linear-gradient(135deg,var(--violet),var(--blue))}
+#pad{position:relative;width:min(68vw,264px,40vh);aspect-ratio:1;margin:auto;border-radius:50%;background:var(--key);border:1px solid var(--line);overflow:hidden;flex:none}
+#pad .dir{position:absolute;inset:0;display:grid;transition:background .1s}
+#pad .dir svg{width:32px;height:32px}
+#pad .up{clip-path:polygon(0 0,100% 0,50% 50%);justify-content:center;align-content:start;padding-top:9%}
+#pad .down{clip-path:polygon(0 100%,100% 100%,50% 50%);justify-content:center;align-content:end;padding-bottom:9%}
+#pad .left{clip-path:polygon(0 0,0 100%,50% 50%);justify-content:start;align-content:center;padding-left:9%}
+#pad .right{clip-path:polygon(100% 0,100% 100%,50% 50%);justify-content:end;align-content:center;padding-right:9%}
+#pad .dir:active{background:#34457a}
+#ok{position:absolute;inset:29%;border-radius:50%;background:linear-gradient(135deg,var(--violet),var(--blue));font-weight:800;font-size:22px;box-shadow:0 0 0 7px var(--night)}
+#ok:active{filter:brightness(1.25)}
+.bar{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.key,.bar button{min-height:52px;border-radius:16px;background:var(--key);display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;font-weight:600}
+.rockers{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rocker{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;background:var(--shell);border-radius:18px;padding:5px;text-align:center;font-weight:700;direction:ltr}
+.rocker .key{font-size:24px;border-radius:14px}
+.rocker small{display:block;color:var(--soft);font-weight:500;font-size:12px}
+.off{opacity:.45}
+#msg{background:#5a2330;border-radius:14px;padding:12px 16px;font-size:15px}
+#favs{display:grid;gap:8px;align-content:start}
+#favs h1{font-size:20px;margin:4px 0}
+.fav{display:flex;align-items:center;background:var(--shell);border-radius:14px;overflow:hidden}
+.fav>button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 12px;text-align:start}
+.fav img{width:44px;height:44px;object-fit:contain;border-radius:8px;background:var(--key);flex:none}
+.fav span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fav .round{background:none;color:var(--gold)}
+#welcome{margin:auto;text-align:center;max-width:300px;display:grid;gap:10px}
+#welcome h1{margin:0;font-size:26px}
+#welcome p{margin:0;color:var(--soft)}
+@media (max-height:620px){#app{gap:9px}.bar button,.key{min-height:44px}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="msg" role="status" hidden></div>
+  <section id="welcome"><h1>Orient Remote</h1><p id="wait"></p></section>
+
+  <div class="top" id="top" hidden>
+    <input id="search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" maxlength="80">
+    <button class="round" id="star"><svg viewBox="0 0 24 24"><path d="M12 17.3 18.2 21l-1.7-7L22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2 7.5 14l-1.7 7z"/></svg></button>
+    <button class="round" id="list"><svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg></button>
+  </div>
+
+  <main id="remote" hidden style="display:flex;flex-direction:column;gap:14px;flex:1">
+    <section id="now">
+      <div><div id="title"></div><div id="sub"></div></div>
+      <div id="seek"><span id="pos"></span><input id="slider" type="range" min="0" step="1000"><span id="dur"></span></div>
+      <div class="play" id="play">
+        <button class="round" id="rew"><svg viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/></svg></button>
+        <button class="round" id="toggle"><svg viewBox="0 0 24 24"><path id="toggleIcon" d="M8 5v14l11-7z"/></svg></button>
+        <button class="round" id="fwd"><svg viewBox="0 0 24 24"><path d="m4 18 8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg></button>
+        <button class="round" id="next"><svg viewBox="0 0 24 24"><path d="m6 18 8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+      </div>
+    </section>
+    <div id="pad" dir="ltr">
+      <button class="dir up" data-key="up"><svg viewBox="0 0 24 24"><path d="m7.4 15.4 4.6-4.6 4.6 4.6L18 14l-6-6-6 6z"/></svg></button>
+      <button class="dir down" data-key="down"><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
+      <button class="dir left" data-key="left"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 10.8 12l4.6 4.6L14 18l-6-6 6-6z"/></svg></button>
+      <button class="dir right" data-key="right"><svg viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg></button>
+      <button id="ok" data-key="ok">OK</button>
+    </div>
+    <div class="bar"><button data-key="back" id="back"></button><button data-key="home" id="home"></button><button data-key="menu" id="menu"></button></div>
+    <div class="rockers">
+      <div class="rocker" id="vol"><button class="key" data-key="volume_down" id="vd">−</button><button id="mute">VOL<small id="level"></small></button><button class="key" data-key="volume_up" id="vu">+</button></div>
+      <div class="rocker"><button class="key" data-key="channel_down" id="cd">−</button><div>CH</div><button class="key" data-key="channel_up" id="cu">+</button></div>
+    </div>
+  </main>
+  <main id="favs" hidden></main>
+</div>
+<script>
+const T={
+ fr:{wait:'Connexion à la télévision…',search:'Rechercher sur la télévision',star:'Ajouter ou retirer des favoris',list:'Voir les favoris',favs:'Favoris',none:'Aucun favori pour le moment.',back:'Retour',home:'Accueil',menu:'Menu',idle:'Rien en lecture',live:'En direct',fixed:'Réglé par le téléviseur',lost:'Télévision introuvable. Ouvrez Orient Player sur la télévision et restez sur le même Wi-Fi.',scan:'Sur la télévision, ouvrez Orient Remote puis scannez le QR code.',used:'Ce QR code n’est plus valable. Scannez celui affiché maintenant sur la télévision.',rew:'Reculer de 10 secondes',fwd:'Avancer de 10 secondes',toggle:'Lecture ou pause',next:'Épisode suivant',up:'Haut',down:'Bas',left:'Gauche',right:'Droite',vd:'Baisser le volume',vu:'Monter le volume',mute:'Couper le son',cd:'Chaîne précédente',cu:'Chaîne suivante',rm:'Retirer des favoris',seek:'Position'},
+ en:{wait:'Connecting to the TV…',search:'Search on the TV',star:'Add or remove favourite',list:'Show favourites',favs:'Favourites',none:'No favourites yet.',back:'Back',home:'Home',menu:'Menu',idle:'Nothing playing',live:'Live',fixed:'Set on the TV itself',lost:'TV not found. Open Orient Player on the TV and stay on the same Wi-Fi.',scan:'On the TV, open Orient Remote, then scan the QR code.',used:'This QR code is no longer valid. Scan the one now shown on the TV.',rew:'Back 10 seconds',fwd:'Forward 10 seconds',toggle:'Play or pause',next:'Next episode',up:'Up',down:'Down',left:'Left',right:'Right',vd:'Volume down',vu:'Volume up',mute:'Mute',cd:'Previous channel',cu:'Next channel',rm:'Remove from favourites',seek:'Position'},
+ ar:{wait:'جارٍ الاتصال بالتلفزيون…',search:'البحث على التلفزيون',star:'إضافة إلى المفضلة أو إزالة',list:'عرض المفضلة',favs:'المفضلة',none:'لا توجد مفضلات بعد.',back:'رجوع',home:'الرئيسية',menu:'القائمة',idle:'لا شيء قيد التشغيل',live:'مباشر',fixed:'يُضبط من التلفزيون',lost:'تعذّر العثور على التلفزيون. افتح Orient Player على التلفزيون وابقَ على نفس شبكة Wi-Fi.',scan:'افتح Orient Remote على التلفزيون ثم امسح رمز QR.',used:'لم يعد هذا الرمز صالحًا. امسح الرمز المعروض الآن على التلفزيون.',rew:'رجوع 10 ثوانٍ',fwd:'تقدم 10 ثوانٍ',toggle:'تشغيل أو إيقاف مؤقت',next:'الحلقة التالية',up:'أعلى',down:'أسفل',left:'يسار',right:'يمين',vd:'خفض الصوت',vu:'رفع الصوت',mute:'كتم الصوت',cd:'القناة السابقة',cu:'القناة التالية',rm:'إزالة من المفضلة',seek:'الموضع'}
+};
+const lang=document.documentElement.lang, t=T[lang]||T.fr, $=id=>document.getElementById(id);
+if(lang==='ar')document.documentElement.dir='rtl';
+$('wait').textContent=t.wait;$('search').placeholder=t.search;$('search').setAttribute('aria-label',t.search);$('slider').setAttribute('aria-label',t.seek);
+for(const id of ['back','home','menu'])$(id).textContent=t[id];
+for(const id of ['star','list','rew','fwd','toggle','next','vd','vu','cd','cu','mute'])$(id).setAttribute('aria-label',t[id]);
+document.querySelectorAll('.dir').forEach(b=>b.setAttribute('aria-label',t[b.dataset.key]));
+
+const store={get(){try{return localStorage.getItem('key')||''}catch(e){return ''}},set(v){try{v?localStorage.setItem('key',v):localStorage.removeItem('key')}catch(e){}}};
+let key=store.get(), paired=false, sliding=false, showingFavs=false;
+
+async function call(path,body){
+  const c=new AbortController(), timer=setTimeout(()=>c.abort(),4000);
+  try{
+    const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Orient-Key':key},body:body?JSON.stringify(body):undefined,signal:c.signal,cache:'no-store'});
+    if(r.status===401){lose(t.scan);throw new Error('401')}
+    if(!r.ok)throw new Error(r.status);
+    return await r.json();
+  }finally{clearTimeout(timer)}
+}
+function say(text){$('msg').textContent=text||'';$('msg').hidden=!text}
+function lose(text){key='';store.set('');paired=false;show();$('wait').textContent=text}
+function show(){$('welcome').hidden=paired;$('top').hidden=!paired;$('remote').hidden=!paired||showingFavs;$('favs').hidden=!paired||!showingFavs}
+const buzz=()=>navigator.vibrate&&navigator.vibrate(12);
+async function send(action,extra){
+  try{const r=await call('/command',Object.assign({action},extra));setTimeout(refresh,250);return r.done}catch(e){return false}
+}
+
+document.querySelectorAll('[data-key]').forEach(b=>{
+  let timer,busy=false;
+  const repeats=/up|down|left|right/.test(b.dataset.key);
+  const fire=async()=>{if(busy)return;busy=true;await send(b.dataset.key);busy=false};
+  const stop=()=>{clearTimeout(timer);clearInterval(timer)};
+  b.addEventListener('pointerdown',e=>{e.preventDefault();$('search').blur();buzz();fire();stop();if(repeats)timer=setTimeout(()=>{timer=setInterval(fire,150)},420)});
+  for(const n of ['pointerup','pointercancel','pointerleave'])b.addEventListener(n,stop);
+  b.addEventListener('click',e=>{if(e.detail===0)fire()});
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+});
+const tap=(id,f)=>$(id).addEventListener('click',()=>{buzz();f()});
+tap('rew',()=>send('seek_by',{ms:-10000}));tap('fwd',()=>send('seek_by',{ms:10000}));
+tap('toggle',()=>send('play_pause'));tap('next',()=>send('next'));tap('mute',()=>send('mute'));tap('star',()=>send('favorite'));
+$('slider').addEventListener('input',()=>{sliding=true;$('pos').textContent=clock($('slider').value)});
+$('slider').addEventListener('change',async()=>{await send('seek_to',{ms:+$('slider').value});sliding=false});
+
+let typing;
+$('search').addEventListener('input',()=>{clearTimeout(typing);typing=setTimeout(()=>send('search',{text:$('search').value}),350)});
+$('search').addEventListener('keydown',e=>{if(e.key==='Enter'){clearTimeout(typing);send('search',{text:$('search').value});$('search').blur()}});
+
+tap('list',async()=>{showingFavs=!showingFavs;$('list').classList.toggle('on',showingFavs);show();if(showingFavs)loadFavs()});
+async function loadFavs(){
+  let items;try{items=await call('/favorites')}catch(e){return}
+  const box=$('favs');box.textContent='';
+  const h=document.createElement('h1');h.textContent=t.favs;box.append(h);
+  if(!items.length){const p=document.createElement('p');p.textContent=t.none;box.append(p)}
+  for(const f of items){
+    const row=document.createElement('div');row.className='fav';
+    const open=document.createElement('button'),img=document.createElement('img'),name=document.createElement('span');
+    img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';if(/^https?:/.test(f.image))img.src=f.image;
+    name.textContent=f.name;open.append(img,name);
+    open.onclick=()=>{buzz();send('open',{type:f.type,id:f.id});showingFavs=false;$('list').classList.remove('on');show()};
+    const rm=document.createElement('button');rm.className='round';rm.setAttribute('aria-label',t.rm+' : '+f.name);rm.innerHTML=$('star').innerHTML;
+    rm.onclick=async()=>{buzz();if(await send('unfavorite',{type:f.type,id:f.id}))row.remove()};
+    row.append(open,rm);box.append(row);
+  }
+}
+function clock(ms){const s=Math.floor(ms/1000),h=Math.floor(s/3600),p=n=>String(n).padStart(2,'0');return (h?h+':':'')+p(Math.floor(s%3600/60))+':'+p(s%60)}
+let last=0;
+async function refresh(){
+  if(!key)return;
+  const mine=++last;let s;
+  try{s=await call('/state')}catch(e){if(key&&mine===last)say(t.lost);return}
+  if(mine!==last)return;
+  say('');if(!paired){paired=true;show()}
+  const p=s.playing;
+  $('title').textContent=p?p.title:t.idle;$('sub').textContent=p?(p.live?t.live+(p.subtitle?' • '+p.subtitle:''):p.subtitle):s.screen;
+  $('seek').hidden=!p||p.live||!p.duration;$('play').hidden=!p;
+  $('rew').hidden=$('fwd').hidden=!p||p.live;$('next').hidden=!p||!p.next;
+  if(p&&!sliding){$('slider').max=p.duration;$('slider').value=p.position;$('pos').textContent=clock(p.position);$('dur').textContent=clock(p.duration)}
+  $('toggleIcon').setAttribute('d',p&&p.running?'M6 19h4V5H6v14zm8-14v14h4V5h-4z':'M8 5v14l11-7z');
+  $('star').classList.toggle('on',s.favorite===true);$('star').classList.toggle('off',s.favorite===null);
+  $('vol').classList.toggle('off',s.volume.fixed);$('vd').disabled=$('vu').disabled=$('mute').disabled=s.volume.fixed;
+  $('level').textContent=s.volume.fixed?t.fixed:Math.round(100*s.volume.level/Math.max(1,s.volume.max))+' %';
+}
+function phoneName(){const u=navigator.userAgent;if(/iPhone/.test(u))return 'iPhone';if(/iPad/.test(u))return 'iPad';const m=/Android[^;)]*;\s*([^;)]+)/.exec(u);return m&&m[1].trim().length>1?m[1].trim():'Smartphone'}
+(async()=>{
+  const code=location.hash.slice(1);
+  if(code){
+    history.replaceState(null,'',location.pathname);
+    try{
+      const r=await fetch('/pair',{method:'POST',body:JSON.stringify({code,name:phoneName()})});
+      if(r.ok){key=(await r.json()).key;store.set(key)}
+      else if(!key){$('wait').textContent=t.used;return}
+    }catch(e){if(!key){$('wait').textContent=t.lost;return}}
+  }
+  if(!key){$('wait').textContent=t.scan;return}
+  refresh();
+  setInterval(()=>{if(!document.hidden)refresh()},1500);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+})();
+</script>
+</body>
+</html>
