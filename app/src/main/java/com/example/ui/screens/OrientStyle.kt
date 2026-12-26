@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.core.tween
@@ -340,14 +342,19 @@ internal fun CategoryPanel(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    defaultIcon: ImageVector = Icons.Default.Folder
+    defaultIcon: ImageVector = Icons.Default.Folder,
+    /** Liste à droite. La première ligne est à la hauteur du champ de recherche : la flèche droite irait dans ce champ. */
+    list: FocusRequester? = null
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .panel()
     ) {
-        if (first != null) CategoryRow(first, selected == first.name, defaultIcon) { onSelect(first.name) }
+        if (first != null) {
+            val toList = if (list == null) Modifier else Modifier.focusProperties { right = list }
+            CategoryRow(first, selected == first.name, defaultIcon, toList) { onSelect(first.name) }
+        }
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(categories) { category ->
                 CategoryRow(category, selected == category.name, defaultIcon) { onSelect(category.name) }
@@ -358,11 +365,11 @@ internal fun CategoryPanel(
 }
 
 @Composable
-private fun CategoryRow(category: OrientCategory, selected: Boolean, defaultIcon: ImageVector, onClick: () -> Unit) {
+private fun CategoryRow(category: OrientCategory, selected: Boolean, defaultIcon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val (icon, tint) = remember(category.name, OrientColors.palette) { category.icon ?: categoryIcon(category.name, defaultIcon) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(
                 if (selected) Modifier

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.focusGroup
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusRequester
@@ -112,6 +113,7 @@ fun LiveTvScreen(
     // La recherche porte sur toute la rubrique ; choisir ensuite un bouquet l'affine.
     val results = searched(channels, searchQuery, ::findChannels)
     val isSearching = results.query.isNotEmpty()
+    val list = remember { FocusRequester() }
     val categories = remember(catalog, results.query, results.items) {
         if (isSearching) resultCategories(results.items) { it.category } else liveCategories(catalog)
     }
@@ -145,33 +147,34 @@ fun LiveTvScreen(
                 pinned = if (isSearching) null else OrientCategory(FAVORITES, catalog.favorites.size),
                 selected = category,
                 onSelect = onSelectCategory,
+                list = list,
                 modifier = Modifier.weight(1f)
             )
         }
 
         Column(modifier = Modifier.weight(0.295f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          SectionSearchField(searchQuery, results.isDone, tr("Rechercher une chaîne"), onSearchChange)
-          ChannelPanel(
-            channels = shown,
-            selectedChannelId = selectedChannel?.id,
-            listKey = category + results.query,
-            emptyMessage = if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucune chaîne ici"),
-            showSelected = !isSearching,
-            hasPlaylist = channels.isNotEmpty(),
-            isImporting = isImporting,
-            isLocked = ::isLocked,
-            onClick = { channel ->
-                if (isLocked(channel)) {
-                    pendingLockedChannel = channel
-                } else {
-                    // Un second appui sur la chaîne déjà choisie l'ouvre en plein écran.
-                    onSelectChannel(channel, channel.id == selectedChannel?.id)
-                }
-            },
-            onToggleFavorite = onToggleFavorite,
-            onAddPlaylist = { onSelectTab(OrientNavTab.PLAYLISTS) },
-            modifier = Modifier.weight(1f).fillMaxWidth()
-          )
+            SectionSearchField(searchQuery, results.isDone, tr("Rechercher une chaîne"), onSearchChange)
+            ChannelPanel(
+                channels = shown,
+                selectedChannelId = selectedChannel?.id,
+                listKey = category + results.query,
+                emptyMessage = if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucune chaîne ici"),
+                showSelected = !isSearching,
+                hasPlaylist = channels.isNotEmpty(),
+                isImporting = isImporting,
+                isLocked = ::isLocked,
+                onClick = { channel ->
+                    if (isLocked(channel)) {
+                        pendingLockedChannel = channel
+                    } else {
+                        // Un second appui sur la chaîne déjà choisie l'ouvre en plein écran.
+                        onSelectChannel(channel, channel.id == selectedChannel?.id)
+                    }
+                },
+                onToggleFavorite = onToggleFavorite,
+                onAddPlaylist = { onSelectTab(OrientNavTab.PLAYLISTS) },
+                modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(list).focusGroup()
+            )
         }
 
         Column(modifier = Modifier.weight(0.49f), verticalArrangement = Arrangement.spacedBy(8.dp)) {

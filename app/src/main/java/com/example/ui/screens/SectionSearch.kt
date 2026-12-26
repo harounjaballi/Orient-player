@@ -103,9 +103,9 @@ internal fun SectionSearchField(query: String, isDone: Boolean, placeholder: Str
     var goToResults by remember { mutableStateOf(false) }
     LaunchedEffect(goToResults, isDone) {
         if (goToResults && isDone) {
-            goToResults = false
             delay(80) // le temps d'afficher les résultats
             focusManager.moveFocus(FocusDirection.Down)
+            goToResults = false
         }
     }
     TvEditable(PanelShape, modifier.fillMaxWidth()) { field ->

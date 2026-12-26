@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.activity.compose.BackHandler
 import com.example.ui.theme.VioletLight
 import com.example.ui.theme.TileBlue
@@ -95,6 +98,7 @@ fun SeriesScreen(
     // La recherche porte sur toute la rubrique ; choisir ensuite un bouquet l'affine.
     val results = searched(seriesList, searchQuery, ::findSeries)
     val isSearching = results.query.isNotEmpty()
+    val list = remember { FocusRequester() }
     val categories = remember(catalog, results.query, results.items) {
         if (isSearching) resultCategories(results.items) { it.category }
         else catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
@@ -139,13 +143,14 @@ fun SeriesScreen(
                 selected = category,
                 onSelect = onSelectCategory,
                 defaultIcon = Icons.Default.VideoLibrary,
+                list = list,
                 modifier = Modifier.weight(1f)
             )
         }
         Column(modifier = Modifier.weight(0.425f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionSearchField(searchQuery, results.isDone, tr("Rechercher une série"), onSearchChange)
             if (shown.isEmpty()) {
-                EmptyCatalog(seriesList.isNotEmpty(), isImporting, if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucune série ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(1f).fillMaxWidth())
+                EmptyCatalog(seriesList.isNotEmpty(), isImporting, if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucune série ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(1f).fillMaxWidth().focusRequester(list).focusGroup())
             } else {
                 PosterGrid(
                     items = shown,
@@ -157,7 +162,7 @@ fun SeriesScreen(
                     onClick = { if (it.id == current?.id) playResume() else onSelectSeries(it) },
                     onToggleFavorite = onToggleFavorite,
                     showSelected = !isSearching,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
+                    modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(list).focusGroup()
                 )
             }
         }
