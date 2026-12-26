@@ -70,7 +70,7 @@ internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
     "3. Ouvrez le lien : la télécommande s'affiche." to ("3. Open the link: the remote appears." to "3. افتح الرابط: يظهر جهاز التحكم."),
     "Ce code sert une seule fois. Ne le montrez qu'aux personnes de la maison." to ("This code works once. Show it only to people in your home." to "يعمل هذا الرمز مرة واحدة. لا تُظهره إلا لأهل البيت."),
     "Connecté : %1" to ("Connected: %1" to "متصل: %1"),
-    "Tout déconnecter" to ("Disconnect all" to "فصل الكل"),
+    "Déconnecter" to ("Disconnect" to "فصل"),
     "Utiliser le téléphone comme télécommande" to ("Use your phone as a remote" to "استخدام الهاتف كجهاز تحكم"),
     "Accueil" to ("Home" to "الرئيسية"),
     "TV en direct" to ("Live TV" to "البث المباشر"),

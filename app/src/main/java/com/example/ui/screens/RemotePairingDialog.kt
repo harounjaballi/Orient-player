@@ -78,7 +78,7 @@ internal fun RemotePairingDialog(remote: OrientRemote, onDismiss: () -> Unit) {
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PillButton(tr("Fermer"), null, primary = true, modifier = Modifier.testTag("remote_close"), onClick = onDismiss)
-                        if (phones.isNotEmpty()) PillButton(tr("Tout déconnecter"), null, primary = false) { remote.pairing.forgetAll() }
+                        if (phones.isNotEmpty()) PillButton(tr("Déconnecter"), null, primary = false) { remote.pairing.forgetAll() }
                     }
                 }
             }

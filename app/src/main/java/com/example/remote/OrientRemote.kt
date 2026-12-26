@@ -90,7 +90,7 @@ class OrientRemote(private val context: Context, private val model: OrientViewMo
         return onMain {
             val player = NowPlaying.session?.player
             when (action) {
-                "home" -> { closePlayer(); model.setShowQuickMenuModal(false); model.selectTab(OrientNavTab.HOME_HUB) }
+                "home" -> { clearScreen(); model.selectTab(OrientNavTab.HOME_HUB) }
                 "volume_up" -> return@onMain volume(AudioManager.ADJUST_RAISE)
                 "volume_down" -> return@onMain volume(AudioManager.ADJUST_LOWER)
                 "mute" -> return@onMain volume(AudioManager.ADJUST_TOGGLE_MUTE)
@@ -101,8 +101,8 @@ class OrientRemote(private val context: Context, private val model: OrientViewMo
                 "seek_to" -> (player ?: return@onMain false).seekTo(command.optLong("ms").coerceAtLeast(0L))
                 "next" -> (NowPlaying.session ?: return@onMain false).onNextEpisode()
                 "favorite" -> model.toggleShownFavorite()
-                "search" -> { closePlayer(); model.remoteSearch(command.optString("text").take(MAX_QUERY)) }
-                "open" -> { closePlayer(); return@onMain model.remoteOpen(command.optString("type"), command.optLong("id")) }
+                "search" -> { clearScreen(); model.remoteSearch(command.optString("text").take(MAX_QUERY)) }
+                "open" -> { clearScreen(); return@onMain model.remoteOpen(command.optString("type"), command.optLong("id")) }
                 "unfavorite" -> return@onMain model.removeFavorite(command.optString("type"), command.optLong("id"))
                 else -> return@onMain false
             }
@@ -110,7 +110,11 @@ class OrientRemote(private val context: Context, private val model: OrientViewMo
         }
     }
 
-    private fun closePlayer() {
+    /** Ferme les fenêtres et le lecteur, qui cacheraient la page demandée. */
+    private fun clearScreen() {
+        model.setShowQuickMenuModal(false)
+        model.setShowMacActivationModal(false)
+        model.setShowRemotePairing(false)
         val player = NowPlaying.session?.player ?: return
         model.savePlaybackProgressAndClose(player.currentPosition.coerceAtLeast(0L), player.duration.coerceAtLeast(0L))
     }
