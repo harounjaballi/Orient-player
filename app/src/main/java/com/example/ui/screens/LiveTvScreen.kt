@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.focusGroup
-import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -121,7 +120,6 @@ fun LiveTvScreen(
     val shown = remember(catalog, results.query, results.items, category) {
         if (!isSearching) channelsIn(catalog, category) else if (category == ALL) results.items else results.items.filter { it.category == category }
     }
-    BackHandler(enabled = searchQuery.isNotEmpty()) { onSearchChange("") }
 
     fun isLocked(channel: LiveChannelEntity) = channel.isAdult && parentalEnabled && !isAdultUnlocked
 
@@ -153,7 +151,7 @@ fun LiveTvScreen(
         }
 
         Column(modifier = Modifier.weight(0.295f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionSearchField(searchQuery, results.isDone, tr("Rechercher une chaîne"), onSearchChange)
+            SectionSearchField(searchQuery, results.isDone, tr("Rechercher une chaîne"), list, onSearchChange)
             ChannelPanel(
                 channels = shown,
                 selectedChannelId = selectedChannel?.id,

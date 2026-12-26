@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
-import androidx.activity.compose.BackHandler
 import com.example.ui.theme.SoftText
 import com.example.core.i18n.tr
 import androidx.compose.foundation.background
@@ -103,7 +102,6 @@ fun MoviesScreen(
             else -> catalog.category(category)
         }
     }
-    BackHandler(enabled = searchQuery.isNotEmpty()) { onSearchChange("") }
     val current = remember(movies, selectedMovie?.id) { selectedMovie?.let { selected -> movies.find { it.id == selected.id } } } ?: shown.firstOrNull()
 
     OrientFrame(
@@ -130,7 +128,7 @@ fun MoviesScreen(
             )
         }
         Column(modifier = Modifier.weight(0.425f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionSearchField(searchQuery, results.isDone, tr("Rechercher un film"), onSearchChange)
+            SectionSearchField(searchQuery, results.isDone, tr("Rechercher un film"), list, onSearchChange)
             if (shown.isEmpty()) {
                 EmptyCatalog(movies.isNotEmpty(), isImporting, if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucun film ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(1f).fillMaxWidth().focusRequester(list).focusGroup())
             } else {

@@ -113,7 +113,7 @@ class SmartSearch(query: String) {
             if (best > allowed) return NONE
             total += 10 * best
         }
-        return total
+        return total * 1_000 + title.length // à faute égale, le nom le plus court est le plus proche
     }
 
     /** Lettres à changer pour que [word] soit le début du mot de [title] entre [start] et [end], ou [NONE] au-delà de [allowed]. */

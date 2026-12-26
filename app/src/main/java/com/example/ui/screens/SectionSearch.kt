@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -26,10 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -94,19 +94,22 @@ internal fun findSeries(search: SmartSearch, items: List<SeriesEntity>, checkAct
 internal fun <T> resultCategories(results: List<T>, categoryOf: (T) -> String): List<OrientCategory> =
     results.groupingBy(categoryOf).eachCount().entries.sortedByDescending { it.value }.map { OrientCategory(it.key, it.value) }
 
-/** Champ de recherche d'une rubrique, au-dessus de sa liste. OK du clavier mène au premier résultat. */
+/** Champ de recherche d'une rubrique, au-dessus de sa [list]. OK du clavier mène au premier résultat, Retour efface la recherche. */
 @Composable
-internal fun SectionSearchField(query: String, isDone: Boolean, placeholder: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun SectionSearchField(query: String, isDone: Boolean, placeholder: String, list: FocusRequester, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val remote = usesRemote()
-    val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var goToResults by remember { mutableStateOf(false) }
     LaunchedEffect(goToResults, isDone) {
         if (goToResults && isDone) {
-            delay(80) // le temps d'afficher les résultats
-            focusManager.moveFocus(FocusDirection.Down)
+            delay(120) // le temps d'afficher les résultats
+            runCatching { list.requestFocus() }
             goToResults = false
         }
+    }
+    BackHandler(enabled = query.isNotEmpty()) {
+        onChange("")
+        if (remote) goToResults = true
     }
     TvEditable(PanelShape, modifier.fillMaxWidth()) { field ->
         Row(

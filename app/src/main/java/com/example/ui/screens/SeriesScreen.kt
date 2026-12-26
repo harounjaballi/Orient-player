@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
-import androidx.activity.compose.BackHandler
 import com.example.ui.theme.VioletLight
 import com.example.ui.theme.TileBlue
 import com.example.ui.theme.SoftText
@@ -113,7 +112,6 @@ fun SeriesScreen(
             else -> catalog.category(category)
         }
     }
-    BackHandler(enabled = searchQuery.isNotEmpty()) { onSearchChange("") }
     val current = remember(seriesList, selectedSeries?.id) { selectedSeries?.let { selected -> seriesList.find { it.id == selected.id } } }
     val first = shown.firstOrNull()
     LaunchedEffect(current == null, first?.id) {
@@ -148,7 +146,7 @@ fun SeriesScreen(
             )
         }
         Column(modifier = Modifier.weight(0.425f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionSearchField(searchQuery, results.isDone, tr("Rechercher une série"), onSearchChange)
+            SectionSearchField(searchQuery, results.isDone, tr("Rechercher une série"), list, onSearchChange)
             if (shown.isEmpty()) {
                 EmptyCatalog(seriesList.isNotEmpty(), isImporting, if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucune série ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(1f).fillMaxWidth().focusRequester(list).focusGroup())
             } else {
