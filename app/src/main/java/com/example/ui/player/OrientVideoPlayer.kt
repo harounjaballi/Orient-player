@@ -92,6 +92,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -106,13 +108,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+private const val SAVE_INTERVAL_MS = 20_000L
+
 @OptIn(UnstableApi::class)
 @Composable
 fun OrientFullscreenVideoPlayer(
     item: ActivePlaybackItem,
     onClose: (positionMs: Long, durationMs: Long) -> Unit,
     onZapChannel: (delta: Int) -> Unit,
-    onNextEpisode: () -> Unit,
+    onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
+    onNextEpisode: (durationMs: Long) -> Unit,
     /** Bouquets et chaînes, ouverts par OK pendant une chaîne en direct. Reçoit de quoi se fermer. */
     channelMenu: @Composable (close: () -> Unit) -> Unit
 ) {
@@ -189,6 +194,19 @@ fun OrientFullscreenVideoPlayer(
     }
 
     PauseInBackground(player, item.isLiveChannel)
+
+    // Film ou épisode : la position est notée en pause, en quittant l'application, et régulièrement au cas où la télé serait éteinte.
+    fun saveProgress() {
+        if (!item.isLiveChannel && hasStarted) onSaveProgress(player.currentPosition.coerceAtLeast(0L), player.duration.coerceAtLeast(0L))
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { saveProgress() }
+    LaunchedEffect(player, item, isPlaying) {
+        if (!isPlaying && !player.playWhenReady) saveProgress()
+        while (isPlaying) {
+            delay(SAVE_INTERVAL_MS)
+            saveProgress()
+        }
+    }
     val scope = rememberCoroutineScope()
 
     // Attach Player.Listener for buffering, errors, auto-reconnect, tracks, and auto-next episode
@@ -225,7 +243,7 @@ fun OrientFullscreenVideoPlayer(
                     player.stop()
                     reconnectOrGiveUp("ENDED")
                 } else if (playbackState == Player.STATE_ENDED && !item.isLiveChannel && item.nextEpisode != null) {
-                    onNextEpisode()
+                    onNextEpisode(player.duration.coerceAtLeast(0L))
                 }
             }
 
@@ -755,7 +773,7 @@ fun OrientFullscreenVideoPlayer(
                         // Next Episode Button for Series
                         if (item.nextEpisode != null) {
                             Button(
-                                onClick = onNextEpisode,
+                                onClick = { saveProgress(); onNextEpisode(0L) },
                                 colors = ButtonDefaults.buttonColors(containerColor = OrientElectricBlue),
                                 modifier = Modifier.testTag("player_next_episode_button")
                             ) {

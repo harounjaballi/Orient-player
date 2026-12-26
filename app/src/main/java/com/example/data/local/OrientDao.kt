@@ -161,7 +161,7 @@ interface OrientDao {
     @Query("UPDATE vod_movies SET isFavorite = :isFavorite WHERE id = :movieId")
     suspend fun setMovieFavorite(movieId: Long, isFavorite: Boolean)
 
-    @Query("UPDATE vod_movies SET resumePositionMs = :positionMs, totalDurationMs = :durationMs, lastWatchedMillis = :timestamp, watchCount = watchCount + :views WHERE id = :movieId")
+    @Query("UPDATE vod_movies SET resumePositionMs = :positionMs, totalDurationMs = CASE WHEN :durationMs > 0 THEN :durationMs ELSE totalDurationMs END, lastWatchedMillis = :timestamp, watchCount = watchCount + :views WHERE id = :movieId")
     suspend fun updateMovieProgress(movieId: Long, positionMs: Long, durationMs: Long, timestamp: Long, views: Int)
 
     @Query("DELETE FROM vod_movies WHERE playlistId = :playlistId")
@@ -238,7 +238,7 @@ interface OrientDao {
     @Query("UPDATE series SET isFavorite = :isFavorite WHERE id = :seriesId")
     suspend fun setSeriesFavorite(seriesId: Long, isFavorite: Boolean)
 
-    @Query("UPDATE episodes SET resumePositionMs = :positionMs, totalDurationMs = :durationMs WHERE id = :episodeId")
+    @Query("UPDATE episodes SET resumePositionMs = :positionMs, totalDurationMs = CASE WHEN :durationMs > 0 THEN :durationMs ELSE totalDurationMs END WHERE id = :episodeId")
     suspend fun updateEpisodeProgress(episodeId: Long, positionMs: Long, durationMs: Long)
 
     @Query("UPDATE series SET watchCount = watchCount + 1, lastWatchedMillis = :timestamp WHERE id = :seriesId")

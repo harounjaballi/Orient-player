@@ -360,9 +360,9 @@ class OrientRepository(
 
     suspend fun toggleSeriesFavorite(series: SeriesEntity) = dao.setSeriesFavorite(series.id, !series.isFavorite)
 
-    suspend fun updateEpisodeProgress(seriesId: Long, episodeId: Long, positionMs: Long, durationMs: Long) {
+    suspend fun updateEpisodeProgress(seriesId: Long, episodeId: Long, positionMs: Long, durationMs: Long, nextToWatchId: Long = episodeId) {
         dao.updateEpisodeProgress(episodeId, positionMs, durationMs)
-        dao.updateSeriesLastWatched(seriesId, episodeId, System.currentTimeMillis())
+        dao.updateSeriesLastWatched(seriesId, nextToWatchId, System.currentTimeMillis())
     }
 
     // --- CACHE ET RÉINITIALISATION ---
