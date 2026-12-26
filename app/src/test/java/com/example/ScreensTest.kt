@@ -291,6 +291,19 @@ class ScreensTest {
     }
 
     @Test
+    fun notificationDuPanel() {
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        rule.runOnUiThread { viewModel.showNotices(listOf(com.example.data.remote.AdminNotice(1, "Maintenance", "Ce soir à 22 h."), com.example.data.remote.AdminNotice(2, "Nouveautés", "Films ajoutés."))) }
+        waitFor { rule.onAllNodesWithTag("admin_notice").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Maintenance").assertExists()
+        rule.onNodeWithTag("admin_notice_close").performClick()
+        waitFor { rule.onAllNodesWithText("Nouveautés").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread { viewModel.closeNotice(2) }
+        waitFor { rule.onAllNodesWithTag("admin_notice").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
     fun telecommandeSurLeTelephone() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]

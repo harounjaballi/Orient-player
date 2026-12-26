@@ -20,6 +20,7 @@ import com.example.data.local.epgKey
 import com.example.data.remote.CloudDeviceState
 import com.example.data.remote.CloudPlaylist
 import com.example.data.remote.CloudSyncResult
+import com.example.data.remote.AdminNotice
 import com.example.data.remote.IptvProtocolService
 import com.example.data.remote.MediaDetails
 import com.example.data.remote.ParsedPlaylistData
@@ -78,6 +79,11 @@ class OrientRepository(
             }
         }
     }
+
+    suspend fun loadNotices(identity: DeviceIdentity): List<AdminNotice> =
+        if (SupabaseService.isConfigured()) SupabaseService.notices(identity) else emptyList()
+
+    suspend fun noticeRead(identity: DeviceIdentity, id: Long): Boolean = SupabaseService.noticeRead(identity, id)
 
     suspend fun isDeviceActive(mac: String): Boolean = dao.getDeviceByMac(mac)?.let {
         it.status == DeviceStatus.ACTIVE.name && (it.expirationDateMillis == 0L || it.expirationDateMillis > System.currentTimeMillis())

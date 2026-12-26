@@ -13,6 +13,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import androidx.activity.viewModels
 import com.example.core.ResumeNotification
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import com.example.remote.OrientRemote
 import com.example.ui.screens.OrientMainScreen
 import com.example.ui.theme.OrientPlayerTheme
@@ -26,6 +30,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) resumeIfAsked(intent)
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { model.watchNotices() } }
         setContent {
             val orientViewModel = model
             val themeStyle by orientViewModel.themeStyle.collectAsStateWithLifecycle()

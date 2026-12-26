@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.core.i18n.tr
 import com.example.core.security.QrCodeGenerator
 import com.example.remote.OrientRemote
@@ -52,10 +53,10 @@ internal fun RemotePairingDialog(remote: OrientRemote, onDismiss: () -> Unit) {
     DisposableEffect(Unit) { onDispose { remote.closePairing() } }
     val address = remote.address
     val shape = RoundedCornerShape(22.dp)
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             color = OrientDeepNavy, shape = shape,
-            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp).border(1.5.dp, OrientGradients.ActiveBorderBrush, shape).testTag("remote_pairing")
+            modifier = Modifier.padding(24.dp).widthIn(max = 600.dp).border(1.5.dp, OrientGradients.ActiveBorderBrush, shape).testTag("remote_pairing")
         ) {
             Row(modifier = Modifier.padding(22.dp), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (address != null) {

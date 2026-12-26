@@ -11,6 +11,8 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.util.LruCache
+import androidx.annotation.VisibleForTesting
+import com.example.data.remote.AdminNotice
 import com.example.data.remote.MediaDetails
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -367,6 +369,33 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     fun resumeItem(item: ContinueItem) {
         if (item.movie != null) playMovie(item.movie, resume = true)
         else if (item.series != null && item.episode != null) playEpisode(item.series, item.episode, resume = true)
+    }
+
+    // --- NOTIFICATIONS DU PANEL ---
+    private val _notices = MutableStateFlow<List<AdminNotice>>(emptyList())
+    val notices: StateFlow<List<AdminNotice>> = _notices.asStateFlow()
+
+    /** Fermées ici mais pas encore signalées au serveur (réseau coupé) : elles ne doivent pas revenir. */
+    private val closedNotices = LinkedHashSet<Long>()
+
+    /** Appelée tant que l'app est à l'écran. */
+    suspend fun watchNotices() {
+        while (true) {
+            closedNotices.toList().forEach { if (repository.noticeRead(_deviceIdentity.value, it)) closedNotices -= it }
+            _notices.value = repository.loadNotices(_deviceIdentity.value).filter { it.id !in closedNotices }
+            delay(NOTICE_INTERVAL_MS)
+        }
+    }
+
+    fun closeNotice(id: Long) {
+        closedNotices += id
+        _notices.value = _notices.value.filter { it.id != id }
+        viewModelScope.launch { if (repository.noticeRead(_deviceIdentity.value, id)) closedNotices -= id }
+    }
+
+    @VisibleForTesting
+    fun showNotices(list: List<AdminNotice>) {
+        _notices.value = list
     }
 
     // --- ORIENT REMOTE ---
@@ -1025,6 +1054,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_ACTIVATION_SEEN = "activation_seen"
         private const val MOST_WATCHED_COUNT = 16
+        private const val NOTICE_INTERVAL_MS = 10 * 60_000L
         private const val CONTINUE_COUNT = 12
         private const val DETAILS_KEPT = 60
         private const val VIEW_THRESHOLD_MS = 60_000L

@@ -34,6 +34,18 @@ export const PLANS: Record<string, string> = {
 
 export const points = (count: number) => `${count.toLocaleString('fr-FR')} point${count > 1 ? 's' : ''}`
 export const dateTime = (value: string) => new Date(value).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+export const dateAndTime = (value: string) => {
+  const date = new Date(value)
+  return `${date.toLocaleDateString('fr-FR')} à ${date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+}
+/** L'application ouverte contacte le serveur toutes les 15 minutes. */
+export const isOnline = (device: Pick<Device, 'last_seen_at'>) => Date.now() - Date.parse(device.last_seen_at) < 16 * 60_000
+export function ago(value: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 60_000))
+  if (minutes < 60) return `il y a ${Math.max(1, minutes)} min`
+  if (minutes < 48 * 60) return `il y a ${Math.floor(minutes / 60)} h`
+  return `il y a ${Math.floor(minutes / 1440)} jours`
+}
 export const until = (device: Pick<Device, 'plan' | 'expires_at_ms'>) => device.plan === 'PERMANENT' ? 'À vie' : device.expires_at_ms > 0
   ? `${PLANS[device.plan] ?? ''}, jusqu’au ${new Date(device.expires_at_ms).toLocaleDateString('fr-FR')}` : ''
 
@@ -50,6 +62,7 @@ const ERRORS: Record<string, string> = {
   email_exists: 'Un compte existe déjà avec cet e-mail.',
   invalid_email: 'Cet e-mail n’est pas valide.',
   weak_password: 'Choisissez un mot de passe plus sûr, de 8 caractères au moins.',
+  invalid_notice: 'Écrivez un titre et un message.',
   forbidden: 'Votre compte ne permet pas cette action.',
 }
 export const errorText = (code?: string) => ERRORS[code ?? ''] ?? 'L’action n’a pas été enregistrée. Réessayez.'

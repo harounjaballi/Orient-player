@@ -91,6 +91,7 @@ class OrientRemote(private val context: Context, private val model: OrientViewMo
             val player = NowPlaying.session?.player
             when (action) {
                 "home" -> { clearScreen(); model.selectTab(OrientNavTab.HOME_HUB) }
+                "menu" -> if (player == null) model.setShowQuickMenuModal(true) else return@onMain false
                 "volume_up" -> return@onMain volume(AudioManager.ADJUST_RAISE)
                 "volume_down" -> return@onMain volume(AudioManager.ADJUST_LOWER)
                 "mute" -> return@onMain volume(AudioManager.ADJUST_TOGGLE_MUTE)
@@ -147,7 +148,7 @@ class OrientRemote(private val context: Context, private val model: OrientViewMo
         private const val KEY_WAIT_MS = 400L
         private val KEYS = mapOf(
             "up" to KeyEvent.KEYCODE_DPAD_UP, "down" to KeyEvent.KEYCODE_DPAD_DOWN, "left" to KeyEvent.KEYCODE_DPAD_LEFT,
-            "right" to KeyEvent.KEYCODE_DPAD_RIGHT, "ok" to KeyEvent.KEYCODE_DPAD_CENTER, "back" to KeyEvent.KEYCODE_BACK, "menu" to KeyEvent.KEYCODE_MENU
+            "right" to KeyEvent.KEYCODE_DPAD_RIGHT, "ok" to KeyEvent.KEYCODE_DPAD_CENTER, "back" to KeyEvent.KEYCODE_BACK
         )
 
         /** Adresse de l'appareil sur le réseau de la maison ; le Wi-Fi et le câble passent avant le reste. */

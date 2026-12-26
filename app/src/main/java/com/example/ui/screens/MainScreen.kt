@@ -106,8 +106,19 @@ import com.example.ui.theme.OrientTurquoise
 import com.example.ui.viewmodel.OrientNavTab
 import com.example.ui.viewmodel.OrientViewModel
 
+/** Les écrans de l'app, et par-dessus les messages de l'administrateur, visibles même avant l'activation. */
 @Composable
 fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
+    val notices by viewModel.notices.collectAsStateWithLifecycle()
+    val playback by viewModel.fullscreenPlayback.collectAsStateWithLifecycle()
+    Box(modifier = Modifier.fillMaxSize()) {
+        MainContent(viewModel, remote)
+        AdminNoticeHost(notices, isPlaying = playback != null, onClose = { viewModel.closeNotice(it) })
+    }
+}
+
+@Composable
+private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
     val identity by viewModel.deviceIdentity.collectAsStateWithLifecycle()
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val selectedHomeCardIndex by viewModel.selectedHomeCardIndex.collectAsStateWithLifecycle()

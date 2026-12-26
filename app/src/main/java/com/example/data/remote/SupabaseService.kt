@@ -14,6 +14,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+/** Message envoyé par l'administrateur depuis le panel. */
+data class AdminNotice(val id: Long, val title: String, val body: String)
+
 data class CloudPlaylist(
     val id: String,
     val name: String,
@@ -123,6 +126,15 @@ object SupabaseService {
 
     suspend fun deletePlaylist(identity: DeviceIdentity, cloudId: String): Boolean =
         callFunction("device_delete_playlist", deviceParams(identity).put("p_id", cloudId))?.optBoolean("ok") == true
+
+    /** Notifications du panel que cet appareil n'a pas encore fermées. */
+    suspend fun notices(identity: DeviceIdentity): List<AdminNotice> {
+        val list = callFunction("device_notices", deviceParams(identity))?.optJSONArray("notices") ?: return emptyList()
+        return (0 until list.length()).map { list.getJSONObject(it).run { AdminNotice(getLong("id"), optString("title"), optString("body")) } }
+    }
+
+    suspend fun noticeRead(identity: DeviceIdentity, id: Long): Boolean =
+        callFunction("device_notice_read", deviceParams(identity).put("p_id", id))?.optBoolean("ok") == true
 
     private fun deviceParams(identity: DeviceIdentity) = JSONObject()
         .put("p_mac", identity.virtualMac)
