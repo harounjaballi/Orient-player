@@ -209,7 +209,7 @@ class ScreensTest {
 
     /** Chaque rubrique a sa recherche, qui porte sur tous ses bouquets et s'affine en choisissant l'un d'eux. */
     @Test
-    fun laRechercheDansChaqueRubrique() {
+    fun rechercheDansChaqueRubrique() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
         entrer(viewModel)

@@ -41,6 +41,10 @@ import com.example.core.i18n.tr
 import com.example.data.local.LiveChannelEntity
 import com.example.data.local.SeriesEntity
 import com.example.data.local.VodMovieEntity
+import com.example.ui.theme.LineBlue
+import com.example.ui.theme.SelectedBorder
+import com.example.ui.theme.SoftText
+import com.example.ui.theme.VioletLight
 import com.example.ui.theme.usesRemote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
