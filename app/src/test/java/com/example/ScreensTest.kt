@@ -183,6 +183,29 @@ class ScreensTest {
         capture("accueil_plus_regardes")
     }
 
+    /** La position est gardée même si l'application est fermée pendant le film ; un film fini repart du début. */
+    @Test
+    fun unFilmReprendOuIlSEstArrete() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.movies.value.isNotEmpty() }
+        fun film() = viewModel.movies.value.first { it.title == "Film 5" }
+        rule.runOnUiThread {
+            viewModel.playMovie(film(), resume = true)
+            val active = viewModel.fullscreenPlayback.value!!
+            for (position in listOf(40_000L, 80_000L, 1_200_000L)) viewModel.savePlaybackProgress(active, position, 5_400_000L)
+        }
+        waitFor { film().resumePositionMs == 1_200_000L }
+        assertEquals("Une seule vue, malgré plusieurs enregistrements", 1, film().watchCount)
+        rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(0L, 0L) } // fermé avant d'avoir redémarré
+        rule.runOnUiThread { viewModel.playMovie(film(), resume = true) }
+        assertEquals(1_200_000L, viewModel.fullscreenPlayback.value?.startPositionMs)
+        rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(5_300_000L, 5_400_000L) }
+        waitFor { film().resumePositionMs == 0L }
+        assertEquals(5_400_000L, film().totalDurationMs)
+    }
+
     @Test
     fun radiosParPays() {
         val stations = (1..12).map {

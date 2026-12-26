@@ -188,7 +188,8 @@ fun OrientMainScreen(viewModel: OrientViewModel) {
             item = fullscreenPlayback!!,
             onClose = { posMs, durMs -> viewModel.savePlaybackProgressAndClose(posMs, durMs) },
             onZapChannel = { delta -> viewModel.zapChannel(delta) },
-            onNextEpisode = { viewModel.triggerNextEpisodeIfAvailable() },
+            onSaveProgress = { posMs, durMs -> fullscreenPlayback?.let { viewModel.savePlaybackProgress(it, posMs, durMs) } },
+            onNextEpisode = { durMs -> viewModel.triggerNextEpisodeIfAvailable(durMs) },
             channelMenu = { close ->
                 ChannelMenu(
                     catalog = liveCatalog,

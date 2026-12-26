@@ -50,6 +50,8 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -542,7 +544,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun playMovie(movie: VodMovieEntity, resume: Boolean) {
-        val startPos = if (resume && movie.resumePositionMs > 5_000L) movie.resumePositionMs else 0L
+        val startPos = if (resume && movie.resumePositionMs > MIN_RESUME_MS) movie.resumePositionMs else 0L
         _fullscreenPlayback.value = ActivePlaybackItem(
             title = movie.title,
             subtitle = listOfNotNull(movie.year.takeIf { it > 0 }?.toString(), movie.genre).joinToString(" • "),
@@ -583,7 +585,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         val currentIndex = seriesEpisodes.indexOfFirst { it.id == episode.id }
         val nextEp = if (currentIndex == -1) null else seriesEpisodes.getOrNull(currentIndex + 1)
 
-        val startPos = if (resume && episode.resumePositionMs > 5_000L) episode.resumePositionMs else 0L
+        val startPos = if (resume && episode.resumePositionMs > MIN_RESUME_MS) episode.resumePositionMs else 0L
         _fullscreenPlayback.value = ActivePlaybackItem(
             title = "${series.title} - S${episode.seasonNumber}E${episode.episodeNumber}",
             subtitle = episode.title,
@@ -633,29 +635,51 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    // --- SAVE PROGRESS & CLOSE PLAYER ---
+    // --- POSITION DE LECTURE ---
+    private var countedPlayback: ActivePlaybackItem? = null
+
     fun savePlaybackProgressAndClose(positionMs: Long, durationMs: Long) {
         val active = _fullscreenPlayback.value
         _fullscreenPlayback.value = null
-        if (active == null || active.isLiveChannel) return
+        if (active != null) savePlaybackProgress(active, positionMs, durationMs)
+    }
 
-        // Une lecture compte quand elle dépasse la première minute ; une reprise n'est pas comptée deux fois.
-        val newView = active.startPositionMs < VIEW_THRESHOLD_MS && positionMs >= VIEW_THRESHOLD_MS
+    /** Appelée aussi pendant la lecture : l'application peut être fermée, ou la télé éteinte, sans quitter le film. */
+    fun savePlaybackProgress(active: ActivePlaybackItem, positionMs: Long, durationMs: Long) {
+        // Fermé avant d'avoir démarré : on garde la position déjà connue.
+        if (active.isLiveChannel || (durationMs <= 0L && positionMs <= MIN_RESUME_MS)) return
+        // Arrivé au générique, le film est vu : la prochaine lecture part du début, ou de l'épisode suivant.
+        val finished = durationMs > 0L && positionMs >= durationMs * FINISHED_RATIO
+        val resumeAt = if (finished) 0L else positionMs
+        val newView = positionMs >= VIEW_THRESHOLD_MS && isFirstView(active)
         viewModelScope.launch {
-            if (active.movieId != null && durationMs > 0) {
-                repository.updateMovieProgress(active.movieId, positionMs, durationMs, newView)
-            } else if (active.seriesId != null && active.episodeId != null && durationMs > 0) {
-                repository.updateEpisodeProgress(active.seriesId, active.episodeId, positionMs, durationMs)
-                if (newView) repository.addSeriesView(active.seriesId)
+            // Si l'application se ferme maintenant, l'écriture doit quand même se terminer.
+            withContext(NonCancellable) {
+                if (active.movieId != null) {
+                    repository.updateMovieProgress(active.movieId, resumeAt, durationMs, newView)
+                } else if (active.seriesId != null && active.episodeId != null) {
+                    val current = if (finished) active.nextEpisode?.id ?: active.episodeId else active.episodeId
+                    repository.updateEpisodeProgress(active.seriesId, active.episodeId, resumeAt, durationMs, current)
+                    if (newView) repository.addSeriesView(active.seriesId)
+                }
             }
         }
     }
 
-    fun triggerNextEpisodeIfAvailable() {
+    /** Une lecture compte une fois, quand elle dépasse la première minute ; une reprise n'est pas comptée de nouveau. */
+    private fun isFirstView(active: ActivePlaybackItem): Boolean {
+        if (active.startPositionMs >= VIEW_THRESHOLD_MS || countedPlayback === active) return false
+        countedPlayback = active
+        return true
+    }
+
+    /** L'épisode est arrivé à sa fin. */
+    fun triggerNextEpisodeIfAvailable(durationMs: Long = 0L) {
         val active = _fullscreenPlayback.value ?: return
         val nextEp = active.nextEpisode ?: return
         val series = seriesList.value.find { it.id == active.seriesId } ?: return
-        if (active.startPositionMs < VIEW_THRESHOLD_MS) viewModelScope.launch { repository.addSeriesView(series.id) }
+        if (durationMs > 0L) savePlaybackProgress(active, durationMs, durationMs)
+        if (isFirstView(active)) viewModelScope.launch { repository.addSeriesView(series.id) }
         playEpisode(series, nextEp, resume = false)
     }
 
@@ -817,6 +841,8 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         private const val KEY_ACTIVATION_SEEN = "activation_seen"
         private const val MOST_WATCHED_COUNT = 16
         private const val VIEW_THRESHOLD_MS = 60_000L
+        private const val MIN_RESUME_MS = 5_000L
+        private const val FINISHED_RATIO = 0.95
         private const val CHANNEL_SETTLE_MS = 1_200L
         private const val MAX_IMPORT_WAIT_MS = 180_000L
         private const val MAX_READ_WAIT_MS = 15_000L
