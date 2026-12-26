@@ -503,11 +503,12 @@ internal fun <T> PosterGrid(
     listKey: String,
     onClick: (T) -> Unit,
     onToggleFavorite: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showSelected: Boolean = true
 ) {
     val gridState = remember(listKey) { LazyGridState() }
     LaunchedEffect(selectedId, gridState) {
-        val index = if (selectedId == null) -1 else items.indexOfFirst { idOf(it) == selectedId }
+        val index = if (selectedId == null || !showSelected) -1 else items.indexOfFirst { idOf(it) == selectedId }
         if (index >= 0 && gridState.layoutInfo.visibleItemsInfo.none { it.index == index }) gridState.scrollToItem(index)
     }
     LazyVerticalGrid(
@@ -678,16 +679,6 @@ internal fun EmptyCatalog(hasContent: Boolean, isImporting: Boolean, emptyMessag
 }
 
 // --- OUTILS ---
-
-/** Résultats de [query] cherchés hors de l'écran : filtrer un très grand catalogue y bloquerait la télécommande. */
-@Composable
-internal fun <T> searched(items: List<T>, query: String, matches: (T, String) -> Boolean): List<T> {
-    var found by remember { mutableStateOf(items) }
-    LaunchedEffect(items, query) {
-        if (query.isNotBlank()) found = withContext(Dispatchers.Default) { items.filter { matches(it, query) } }
-    }
-    return if (query.isBlank()) items else found
-}
 
 @Composable
 internal fun Label(

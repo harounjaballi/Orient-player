@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import com.example.ui.theme.VioletLight
 import com.example.ui.theme.TileBlue
 import com.example.ui.theme.SoftText
@@ -84,23 +85,31 @@ fun SeriesScreen(
     tabTitle: (OrientNavTab) -> String,
     onSelectTab: (OrientNavTab) -> Unit,
     onOpenMenu: () -> Unit,
+    onSearchChange: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
     onSelectSeries: (SeriesEntity) -> Unit,
     onPlayEpisode: (SeriesEntity, EpisodeEntity, Boolean) -> Unit,
     onToggleFavorite: (SeriesEntity) -> Unit
 ) {
     val seriesList = catalog.all
-    val categories = remember(catalog) { catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) } }
-    val inCategory = when (selectedCategory) {
-        ALL_SERIES -> seriesList
-        FAVORITE_SERIES -> catalog.favorites
-        else -> catalog.category(selectedCategory)
+    // La recherche porte sur toute la rubrique ; choisir ensuite un bouquet l'affine.
+    val results = searched(seriesList, searchQuery, ::findSeries)
+    val isSearching = results.query.isNotEmpty()
+    val categories = remember(catalog, results.query, results.items) {
+        if (isSearching) resultCategories(results.items) { it.category }
+        else catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
     }
-    val shown = searched(inCategory, searchQuery) { series, query ->
-        series.title.contains(query, ignoreCase = true) ||
-            series.genre.contains(query, ignoreCase = true) ||
-            series.description.contains(query, ignoreCase = true)
+    val category = if (isSearching && categories.none { it.name == selectedCategory }) ALL_SERIES else selectedCategory
+    val shown = remember(catalog, results.query, results.items, category) {
+        if (isSearching) {
+            if (category == ALL_SERIES) results.items else results.items.filter { it.category == category }
+        } else when (category) {
+            ALL_SERIES -> seriesList
+            FAVORITE_SERIES -> catalog.favorites
+            else -> catalog.category(category)
+        }
     }
+    BackHandler(enabled = searchQuery.isNotEmpty()) { onSearchChange("") }
     val current = remember(seriesList, selectedSeries?.id) { selectedSeries?.let { selected -> seriesList.find { it.id == selected.id } } }
     val first = shown.firstOrNull()
     LaunchedEffect(current == null, first?.id) {
@@ -124,29 +133,33 @@ fun SeriesScreen(
     ) {
         Column(modifier = Modifier.weight(0.215f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CategoryPanel(
-                first = OrientCategory(ALL_SERIES, seriesList.size),
+                first = OrientCategory(ALL_SERIES, if (isSearching) results.items.size else seriesList.size),
                 categories = categories,
-                pinned = OrientCategory(FAVORITE_SERIES, catalog.favorites.size),
-                selected = selectedCategory,
+                pinned = if (isSearching) null else OrientCategory(FAVORITE_SERIES, catalog.favorites.size),
+                selected = category,
                 onSelect = onSelectCategory,
                 defaultIcon = Icons.Default.VideoLibrary,
                 modifier = Modifier.weight(1f)
             )
         }
-        if (shown.isEmpty()) {
-            EmptyCatalog(seriesList.isNotEmpty(), isImporting, tr("Aucune série ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
-        } else {
-            PosterGrid(
-                items = shown,
-                idOf = { it.id },
-                toPoster = { it.toPoster() },
-                selectedId = current?.id,
-                listKey = selectedCategory + searchQuery,
-                // Un second appui sur la série déjà choisie reprend la lecture.
-                onClick = { if (it.id == current?.id) playResume() else onSelectSeries(it) },
-                onToggleFavorite = onToggleFavorite,
-                modifier = Modifier.weight(0.425f)
-            )
+        Column(modifier = Modifier.weight(0.425f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionSearchField(searchQuery, results.isDone, tr("Rechercher une série"), onSearchChange)
+            if (shown.isEmpty()) {
+                EmptyCatalog(seriesList.isNotEmpty(), isImporting, if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucune série ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(1f).fillMaxWidth())
+            } else {
+                PosterGrid(
+                    items = shown,
+                    idOf = { it.id },
+                    toPoster = { it.toPoster() },
+                    selectedId = current?.id,
+                    listKey = category + results.query,
+                    // Un second appui sur la série déjà choisie reprend la lecture.
+                    onClick = { if (it.id == current?.id) playResume() else onSelectSeries(it) },
+                    onToggleFavorite = onToggleFavorite,
+                    showSelected = !isSearching,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+            }
         }
         if (current == null) EmptyPanel(tr("Choisissez une série"), Modifier.weight(0.36f))
         else SeriesPanel(

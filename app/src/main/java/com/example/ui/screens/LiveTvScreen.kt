@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -98,6 +99,7 @@ fun LiveTvScreen(
     tabTitle: (OrientNavTab) -> String,
     onSelectTab: (OrientNavTab) -> Unit,
     onOpenMenu: () -> Unit,
+    onSearchChange: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
     onSelectChannel: (LiveChannelEntity, Boolean) -> Unit,
     onToggleFavorite: (LiveChannelEntity) -> Unit,
@@ -107,13 +109,17 @@ fun LiveTvScreen(
     var pendingLockedChannel by remember { mutableStateOf<LiveChannelEntity?>(null) }
 
     val channels = catalog.all
-    val categories = remember(catalog) { liveCategories(catalog) }
-    val inCategory = channelsIn(catalog, selectedCategory)
-    val filteredChannels = searched(inCategory, searchQuery) { channel, query ->
-        channel.name.contains(query, ignoreCase = true) ||
-            channel.currentProgramTitle.contains(query, ignoreCase = true) ||
-            channel.category.contains(query, ignoreCase = true)
+    // La recherche porte sur toute la rubrique ; choisir ensuite un bouquet l'affine.
+    val results = searched(channels, searchQuery, ::findChannels)
+    val isSearching = results.query.isNotEmpty()
+    val categories = remember(catalog, results.query, results.items) {
+        if (isSearching) resultCategories(results.items) { it.category } else liveCategories(catalog)
     }
+    val category = if (isSearching && categories.none { it.name == selectedCategory }) ALL else selectedCategory
+    val shown = remember(catalog, results.query, results.items, category) {
+        if (!isSearching) channelsIn(catalog, category) else if (category == ALL) results.items else results.items.filter { it.category == category }
+    }
+    BackHandler(enabled = searchQuery.isNotEmpty()) { onSearchChange("") }
 
     fun isLocked(channel: LiveChannelEntity) = channel.isAdult && parentalEnabled && !isAdultUnlocked
 
@@ -134,19 +140,23 @@ fun LiveTvScreen(
     ) {
         Column(modifier = Modifier.weight(0.215f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CategoryPanel(
-                first = OrientCategory(ALL, channels.size),
+                first = OrientCategory(ALL, if (isSearching) results.items.size else channels.size),
                 categories = categories,
-                pinned = OrientCategory(FAVORITES, catalog.favorites.size),
-                selected = selectedCategory,
+                pinned = if (isSearching) null else OrientCategory(FAVORITES, catalog.favorites.size),
+                selected = category,
                 onSelect = onSelectCategory,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        ChannelPanel(
-            channels = filteredChannels,
+        Column(modifier = Modifier.weight(0.295f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          SectionSearchField(searchQuery, results.isDone, tr("Rechercher une chaîne"), onSearchChange)
+          ChannelPanel(
+            channels = shown,
             selectedChannelId = selectedChannel?.id,
-            listKey = selectedCategory + searchQuery,
+            listKey = category + results.query,
+            emptyMessage = if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucune chaîne ici"),
+            showSelected = !isSearching,
             hasPlaylist = channels.isNotEmpty(),
             isImporting = isImporting,
             isLocked = ::isLocked,
@@ -160,8 +170,9 @@ fun LiveTvScreen(
             },
             onToggleFavorite = onToggleFavorite,
             onAddPlaylist = { onSelectTab(OrientNavTab.PLAYLISTS) },
-            modifier = Modifier.weight(0.295f)
-        )
+            modifier = Modifier.weight(1f).fillMaxWidth()
+          )
+        }
 
         Column(modifier = Modifier.weight(0.49f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (selectedChannel == null) {
@@ -276,13 +287,16 @@ internal fun ChannelPanel(
     onClick: (LiveChannelEntity) -> Unit,
     onToggleFavorite: (LiveChannelEntity) -> Unit,
     onAddPlaylist: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    emptyMessage: String = tr("Aucune chaîne ici"),
+    /** Faux pour une recherche : la liste commence par le meilleur résultat, pas par la chaîne en cours. */
+    showSelected: Boolean = true
 ) {
     val listState = remember(listKey) { LazyListState() }
     LaunchedEffect(selectedChannelId, listState) {
         val index = channels.indexOfFirst { it.id == selectedChannelId }
         val visible = listState.layoutInfo.visibleItemsInfo.drop(1).dropLast(1).any { it.index == index }
-        if (index >= 0 && !visible) listState.scrollToItem((index - 2).coerceAtLeast(0))
+        if (showSelected && index >= 0 && !visible) listState.scrollToItem((index - 2).coerceAtLeast(0))
     }
 
     // À la télécommande, on revient sur la chaîne choisie en quittant le plein écran.
@@ -296,7 +310,7 @@ internal fun ChannelPanel(
     }
 
     if (channels.isEmpty()) {
-        EmptyCatalog(hasPlaylist, isImporting, tr("Aucune chaîne ici"), onAddPlaylist, modifier)
+        EmptyCatalog(hasPlaylist, isImporting, emptyMessage, onAddPlaylist, modifier)
         return
     }
 

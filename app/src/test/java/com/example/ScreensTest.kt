@@ -17,6 +17,7 @@ import com.example.core.i18n.TRANSLATIONS
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.onRoot
@@ -204,6 +205,39 @@ class ScreensTest {
         rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(5_300_000L, 5_400_000L) }
         waitFor { film().resumePositionMs == 0L }
         assertEquals(5_400_000L, film().totalDurationMs)
+    }
+
+    /** Chaque rubrique a sa recherche, qui porte sur tous ses bouquets et s'affine en choisissant l'un d'eux. */
+    @Test
+    fun laRechercheDansChaqueRubrique() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.liveCatalog.value.all.isNotEmpty() && viewModel.movieCatalog.value.all.isNotEmpty() && viewModel.seriesCatalog.value.all.isNotEmpty() }
+        val bouquet = viewModel.liveCatalog.value.categoryCounts.first().first
+        rule.runOnUiThread { viewModel.selectLiveCategory(bouquet); viewModel.selectTab(OrientNavTab.LIVE_TV) }
+        rule.onNodeWithTag("section_search").performTextInput("CHAINE 3")
+        waitFor { rule.onAllNodesWithTag("live_channel_card_3").fetchSemanticsNodes().isNotEmpty() && rule.onAllNodesWithTag("live_channel_card_4").fetchSemanticsNodes().isEmpty() }
+        assertEquals("Toutes", viewModel.selectedLiveCategory.value)
+        capture("recherche_live")
+        rule.onNodeWithTag("section_search_clear").performClick()
+        waitFor { rule.onAllNodesWithTag("live_channel_card_4").fetchSemanticsNodes().isNotEmpty() }
+
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.MOVIES) }
+        rule.onNodeWithTag("section_search").performTextInput("flim 7")
+        waitFor { rule.onAllNodesWithText("Aucun film ici").fetchSemanticsNodes().isEmpty() && viewModel.sectionSearch.value?.second == "flim 7" }
+        val film = viewModel.movies.value.first { it.title == "Film 7" }.id
+        val autre = viewModel.movies.value.first { it.title == "Film 3" }.id
+        waitFor { rule.onAllNodesWithTag("poster_$autre").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithTag("poster_$film").assertExists()
+        capture("recherche_films")
+
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.SERIES) }
+        rule.onNodeWithTag("section_search").performTextInput("zzzz")
+        waitFor { rule.onAllNodesWithText("Aucun résultat pour « zzzz »").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.LIVE_TV) }
+        rule.waitForIdle()
+        assertEquals("La recherche s'efface en changeant de rubrique", null, viewModel.sectionSearch.value)
     }
 
     @Test

@@ -75,23 +75,11 @@ fun GlobalSearchScreen(
     onOpenSeries: (SeriesEntity) -> Unit,
     onPlayRadio: (RadioStation) -> Unit
 ) {
-    // Le filtre attend la fin de la frappe : avec un gros catalogue, filtrer à chaque lettre bloque le clavier.
-    var query by remember { mutableStateOf(searchQuery) }
-    LaunchedEffect(searchQuery) {
-        if (searchQuery.isNotEmpty()) delay(300)
-        query = searchQuery
-    }
-    val matchedChannels = searched(channels, query) { channel, text ->
-        channel.name.contains(text, ignoreCase = true) ||
-            channel.currentProgramTitle.contains(text, ignoreCase = true) ||
-            channel.category.contains(text, ignoreCase = true)
-    }.let { if (query.isBlank()) it.take(6) else it }
-    val matchedMovies = searched(movies, query) { movie, text ->
-        movie.title.contains(text, ignoreCase = true) || movie.genre.contains(text, ignoreCase = true)
-    }.let { if (query.isBlank()) it.take(20) else it }
-    val matchedSeries = searched(seriesList, query) { series, text ->
-        series.title.contains(text, ignoreCase = true) || series.genre.contains(text, ignoreCase = true)
-    }.let { if (query.isBlank()) it.take(20) else it }
+    val query = searchQuery
+    fun <T> List<T>.preview(count: Int) = if (query.isBlank()) take(count) else this
+    val matchedChannels = searched(channels, query, ::findChannels).items.preview(6)
+    val matchedMovies = searched(movies, query, ::findMovies).items.preview(20)
+    val matchedSeries = searched(seriesList, query, ::findSeries).items.preview(20)
     val matchedRadios = remember(radios, query) {
         if (query.isBlank()) radios.take(4)
         else radios.filter {

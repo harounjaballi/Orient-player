@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import com.example.ui.theme.SoftText
 import com.example.core.i18n.tr
 import androidx.compose.foundation.background
@@ -72,27 +73,33 @@ fun MoviesScreen(
     tabTitle: (OrientNavTab) -> String,
     onSelectTab: (OrientNavTab) -> Unit,
     onOpenMenu: () -> Unit,
+    onSearchChange: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
     onSelectMovie: (VodMovieEntity) -> Unit,
     onPlayMovie: (VodMovieEntity, Boolean) -> Unit,
     onToggleFavorite: (VodMovieEntity) -> Unit
 ) {
     val movies = catalog.all
-    val categories = remember(catalog) {
-        listOfNotNull(if (catalog.recent.isNotEmpty()) OrientCategory(RESUME_MOVIES, catalog.recent.size) else null) +
+    // La recherche porte sur toute la rubrique ; choisir ensuite un bouquet l'affine.
+    val results = searched(movies, searchQuery, ::findMovies)
+    val isSearching = results.query.isNotEmpty()
+    val categories = remember(catalog, results.query, results.items) {
+        if (isSearching) resultCategories(results.items) { it.category }
+        else listOfNotNull(if (catalog.recent.isNotEmpty()) OrientCategory(RESUME_MOVIES, catalog.recent.size) else null) +
             catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
     }
-    val inCategory = when (selectedCategory) {
-        ALL_MOVIES -> movies
-        FAVORITE_MOVIES -> catalog.favorites
-        RESUME_MOVIES -> catalog.recent
-        else -> catalog.category(selectedCategory)
+    val category = if (isSearching && categories.none { it.name == selectedCategory }) ALL_MOVIES else selectedCategory
+    val shown = remember(catalog, results.query, results.items, category) {
+        if (isSearching) {
+            if (category == ALL_MOVIES) results.items else results.items.filter { it.category == category }
+        } else when (category) {
+            ALL_MOVIES -> movies
+            FAVORITE_MOVIES -> catalog.favorites
+            RESUME_MOVIES -> catalog.recent
+            else -> catalog.category(category)
+        }
     }
-    val shown = searched(inCategory, searchQuery) { movie, query ->
-        movie.title.contains(query, ignoreCase = true) ||
-            movie.genre.contains(query, ignoreCase = true) ||
-            movie.description.contains(query, ignoreCase = true)
-    }
+    BackHandler(enabled = searchQuery.isNotEmpty()) { onSearchChange("") }
     val current = remember(movies, selectedMovie?.id) { selectedMovie?.let { selected -> movies.find { it.id == selected.id } } } ?: shown.firstOrNull()
 
     OrientFrame(
@@ -108,29 +115,33 @@ fun MoviesScreen(
     ) {
         Column(modifier = Modifier.weight(0.215f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CategoryPanel(
-                first = OrientCategory(ALL_MOVIES, movies.size),
+                first = OrientCategory(ALL_MOVIES, if (isSearching) results.items.size else movies.size),
                 categories = categories,
-                pinned = OrientCategory(FAVORITE_MOVIES, catalog.favorites.size),
-                selected = selectedCategory,
+                pinned = if (isSearching) null else OrientCategory(FAVORITE_MOVIES, catalog.favorites.size),
+                selected = category,
                 onSelect = onSelectCategory,
                 defaultIcon = Icons.Default.Theaters,
                 modifier = Modifier.weight(1f)
             )
         }
-        if (shown.isEmpty()) {
-            EmptyCatalog(movies.isNotEmpty(), isImporting, tr("Aucun film ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(0.425f))
-        } else {
-            PosterGrid(
-                items = shown,
-                idOf = { it.id },
-                toPoster = { it.toPoster() },
-                selectedId = current?.id,
-                listKey = selectedCategory + searchQuery,
-                // Un second appui sur le film déjà choisi le lance.
-                onClick = { if (it.id == current?.id) onPlayMovie(it, true) else onSelectMovie(it) },
-                onToggleFavorite = onToggleFavorite,
-                modifier = Modifier.weight(0.425f)
-            )
+        Column(modifier = Modifier.weight(0.425f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionSearchField(searchQuery, results.isDone, tr("Rechercher un film"), onSearchChange)
+            if (shown.isEmpty()) {
+                EmptyCatalog(movies.isNotEmpty(), isImporting, if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucun film ici"), { onSelectTab(OrientNavTab.PLAYLISTS) }, Modifier.weight(1f).fillMaxWidth())
+            } else {
+                PosterGrid(
+                    items = shown,
+                    idOf = { it.id },
+                    toPoster = { it.toPoster() },
+                    selectedId = current?.id,
+                    listKey = category + results.query,
+                    // Un second appui sur le film déjà choisi le lance.
+                    onClick = { if (it.id == current?.id) onPlayMovie(it, true) else onSelectMovie(it) },
+                    onToggleFavorite = onToggleFavorite,
+                    showSelected = !isSearching,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+            }
         }
         if (current == null) EmptyPanel(tr("Choisissez un film"), Modifier.weight(0.36f))
         else MoviePanel(current, onPlayMovie, onToggleFavorite, Modifier.weight(0.36f))
