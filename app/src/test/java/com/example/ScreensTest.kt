@@ -216,6 +216,7 @@ class ScreensTest {
         waitFor { viewModel.liveCatalog.value.all.isNotEmpty() && viewModel.movieCatalog.value.all.isNotEmpty() && viewModel.seriesCatalog.value.all.isNotEmpty() }
         val bouquet = viewModel.liveCatalog.value.categoryCounts.first().first
         rule.runOnUiThread { viewModel.selectLiveCategory(bouquet); viewModel.selectTab(OrientNavTab.LIVE_TV) }
+        waitFor { rule.onAllNodesWithTag("section_search").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("section_search").performTextInput("CHAINE 3")
         rule.mainClock.advanceTimeBy(500) // pause dans la frappe
         waitFor { rule.onAllNodesWithTag("live_channel_card_3").fetchSemanticsNodes().isNotEmpty() && rule.onAllNodesWithTag("live_channel_card_4").fetchSemanticsNodes().isEmpty() }
@@ -225,6 +226,7 @@ class ScreensTest {
         waitFor { rule.onAllNodesWithTag("live_channel_card_4").fetchSemanticsNodes().isNotEmpty() }
 
         rule.runOnUiThread { viewModel.selectTab(OrientNavTab.MOVIES) }
+        waitFor { rule.onAllNodesWithTag("section_search").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("section_search").performTextInput("flim 7")
         rule.mainClock.advanceTimeBy(500) // pause dans la frappe
         waitFor { rule.onAllNodesWithText("Aucun film ici").fetchSemanticsNodes().isEmpty() && viewModel.sectionSearch.value?.second == "flim 7" }
@@ -235,6 +237,7 @@ class ScreensTest {
         capture("recherche_films")
 
         rule.runOnUiThread { viewModel.selectTab(OrientNavTab.SERIES) }
+        waitFor { rule.onAllNodesWithTag("section_search").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("section_search").performTextInput("zzzz")
         rule.mainClock.advanceTimeBy(500) // pause dans la frappe
         waitFor { rule.onAllNodesWithText("Aucun résultat pour « zzzz »").fetchSemanticsNodes().isNotEmpty() }
