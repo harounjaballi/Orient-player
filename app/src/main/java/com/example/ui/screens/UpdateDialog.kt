@@ -49,7 +49,7 @@ internal fun UpdateDialog(state: UpdateState, onDownload: (Int) -> Unit, onInsta
             onAction = {}
         }
         is UpdateState.NeedsPermission -> {
-            text = tr("Android demande votre accord une seule fois : autorisez Orient Player à installer des applications, puis revenez ici.")
+            text = tr("Android demande votre accord une seule fois : autorisez Orient Player à installer des applications. Si l'app se ferme, rouvrez-la et choisissez Mettre à jour.")
             action = tr("Ouvrir les réglages")
             onAction = onOpenPermission
         }

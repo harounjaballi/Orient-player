@@ -38,7 +38,7 @@ internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
     "La version %1 est prête. Vos playlists, favoris et réglages sont conservés." to ("Version %1 is ready. Your playlists, favourites and settings are kept." to "الإصدار %1 جاهز. ستبقى قوائمك ومفضلاتك وإعداداتك."),
     "Mettre à jour" to ("Update" to "تحديث"),
     "Téléchargement : %1 %" to ("Downloading: %1 %" to "جارٍ التنزيل: %1 %"),
-    "Android demande votre accord une seule fois : autorisez Orient Player à installer des applications, puis revenez ici." to ("Android asks for your permission once: allow Orient Player to install apps, then come back here." to "يطلب Android موافقتك مرة واحدة: اسمح لـ Orient Player بتثبيت التطبيقات ثم عُد إلى هنا."),
+    "Android demande votre accord une seule fois : autorisez Orient Player à installer des applications. Si l'app se ferme, rouvrez-la et choisissez Mettre à jour." to ("Android asks for your permission once: allow Orient Player to install apps. If the app closes, open it again and choose Update." to "يطلب Android موافقتك مرة واحدة: اسمح لـ Orient Player بتثبيت التطبيقات. إذا أُغلق التطبيق فافتحه مجددًا واختر تحديث."),
     "Ouvrir les réglages" to ("Open settings" to "فتح الإعدادات"),
     "Le téléchargement est terminé. Confirmez l'installation à l'écran." to ("Download complete. Confirm the installation on screen." to "اكتمل التنزيل. أكّد التثبيت على الشاشة."),
     "Installer" to ("Install" to "تثبيت"),
