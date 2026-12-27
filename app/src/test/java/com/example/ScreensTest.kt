@@ -110,7 +110,7 @@ class ScreensTest {
         waitFor { viewModel.selectedEpisodes.value.isNotEmpty() }
         rule.waitForIdle()
         rule.onNodeWithText("Saison 3").assertExists()
-        rule.onNodeWithText("Pilote").assertExists()
+        rule.onNodeWithText("1. Pilote").assertExists()
         capture("catalogue_series")
     }
 
@@ -241,6 +241,87 @@ class ScreensTest {
         rule.runOnUiThread { viewModel.selectTab(OrientNavTab.LIVE_TV) }
         rule.waitForIdle()
         assertEquals("La recherche s'efface en changeant de rubrique", null, viewModel.sectionSearch.value)
+    }
+
+    /** Accueil : film interrompu et série en cours, puis fiche complète de chacun. */
+    @Test
+    fun continuerARegarderEtFiches() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.HOME_HUB) }
+        waitFor { viewModel.movies.value.isNotEmpty() && viewModel.seriesList.value.isNotEmpty() }
+        rule.onNodeWithTag("continue_watching").assertDoesNotExist()
+
+        val film = viewModel.movies.value.first { it.title == "Film 4" }
+        rule.runOnUiThread { viewModel.playMovie(film, resume = true); viewModel.savePlaybackProgressAndClose(3_000_000L, 6_000_000L) }
+        waitFor { viewModel.continueWatching.value.size == 1 }
+        val serie = viewModel.seriesList.value.first()
+        val episode = runBlocking { OrientDatabase.getInstance(rule.activity).orientDao().getEpisodesForSeries(serie.id).first() }
+        rule.runOnUiThread { viewModel.playEpisode(serie, episode, resume = true) }
+        waitFor { viewModel.fullscreenPlayback.value?.episodeId == episode.id }
+        rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(600_000L, 2_400_000L) }
+        waitFor { viewModel.continueWatching.value.size == 2 }
+        assertEquals(listOf("Ma série", "Film 4"), viewModel.continueWatching.value.map { it.title })
+        assertEquals(listOf(30L, 50L), viewModel.continueWatching.value.map { it.remainingMinutes })
+        rule.waitForIdle()
+        rule.onNodeWithTag("continue_watching").assertExists()
+        capture("accueil_continuer")
+        rule.onNodeWithTag("continue_m${film.id}").performClick()
+        waitFor { viewModel.fullscreenPlayback.value != null }
+        assertEquals(3_000_000L, viewModel.fullscreenPlayback.value?.startPositionMs)
+        rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(0L, 0L) }
+
+        rule.runOnUiThread { viewModel.openRecommendedItem(com.example.ui.viewmodel.RecommendedMediaItem("m", "", "", "", movie = film)) }
+        waitFor { rule.onAllNodesWithTag("detail_page").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Reprendre (50 min)").assertExists()
+        rule.onNodeWithText("Depuis le début").assertExists()
+        capture("fiche_film")
+        rule.onNodeWithTag("detail_back").performClick()
+        waitFor { rule.onAllNodesWithTag("movie_detail").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread { viewModel.openRecommendedItem(com.example.ui.viewmodel.RecommendedMediaItem("s", "", "", "", series = serie)) }
+        waitFor { rule.onAllNodesWithTag("detail_episode_s3e1").fetchSemanticsNodes().isNotEmpty() }
+        capture("fiche_serie")
+        // Vue jusqu'au bout, la série quitte la liste mais reste dans l'historique.
+        rule.runOnUiThread { viewModel.playEpisode(serie, episode, resume = true) }
+        waitFor { viewModel.fullscreenPlayback.value?.episodeId == episode.id }
+        rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(2_390_000L, 2_400_000L) }
+        waitFor { viewModel.continueWatching.value.map { it.title } == listOf("Film 4") }
+        waitFor { viewModel.seriesCatalog.value.recent.size == 1 }
+    }
+
+    @Test
+    fun notificationDuPanel() {
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        rule.runOnUiThread { viewModel.showNotices(listOf(com.example.data.remote.AdminNotice(1, "Maintenance", "Ce soir à 22 h."), com.example.data.remote.AdminNotice(2, "Nouveautés", "Films ajoutés."))) }
+        waitFor { rule.onAllNodesWithTag("admin_notice").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Maintenance").assertExists()
+        rule.onNodeWithTag("admin_notice_close").performClick()
+        waitFor { rule.onAllNodesWithText("Nouveautés").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread { viewModel.closeNotice(2) }
+        waitFor { rule.onAllNodesWithTag("admin_notice").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun telecommandeSurLeTelephone() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.visibleChannels.value.isNotEmpty() && viewModel.movies.value.isNotEmpty() }
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.MOVIES); viewModel.remoteSearch("film 12") }
+        waitFor { viewModel.sectionSearch.value == OrientNavTab.MOVIES to "film 12" }
+        val film = viewModel.movies.value.first { !it.isFavorite }
+        rule.runOnUiThread { assertTrue(viewModel.remoteOpen("movie", film.id)); assertEquals(false, viewModel.shownFavorite()); viewModel.toggleShownFavorite() }
+        waitFor { viewModel.shownFavorite() == true }
+        rule.runOnUiThread { assertTrue(viewModel.removeFavorite("movie", film.id)) }
+        waitFor { viewModel.shownFavorite() == false }
+        // Une chaîne adulte cachée ne s'ouvre pas non plus depuis le téléphone.
+        val adulte = viewModel.channels.value.first { it.isAdult }
+        rule.runOnUiThread { assertFalse(viewModel.remoteOpen("channel", adulte.id)) }
+        rule.runOnUiThread { viewModel.setShowRemotePairing(true) }
+        waitFor { rule.onAllNodesWithTag("remote_pairing").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnUiThread { viewModel.setShowRemotePairing(false) }
     }
 
     @Test

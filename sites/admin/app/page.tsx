@@ -7,6 +7,7 @@ import Devices from './Devices'
 import Login from './Login'
 import MfaCode from './MfaCode'
 import MyAccount from './MyAccount'
+import Notices from './Notices'
 import Points from './Points'
 import { Act, Admin, dateTime, errorText, Panel, PLANS, points, ROLES, supabase } from './shared'
 
@@ -14,7 +15,7 @@ const ACTIONS: Record<string, string> = {
   NOUVEL_APPAREIL: 'Nouvel appareil', ABONNEMENT: 'Activation', PLAYLIST: 'Playlist enregistrée',
   PLAYLIST_SUPPRIMEE: 'Playlist supprimée', BLOCAGE: 'Blocage', DEBLOCAGE: 'Déblocage', SUPPRESSION: 'Appareil supprimé', NETTOYAGE: 'Nettoyage automatique',
 }
-type Tab = 'devices' | 'accounts' | 'points' | 'messages' | 'logs' | 'capacity' | 'settings' | 'me'
+type Tab = 'devices' | 'accounts' | 'points' | 'notices' | 'messages' | 'logs' | 'capacity' | 'settings' | 'me'
 
 export default function Page() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined)
@@ -74,6 +75,7 @@ function Dashboard() {
     ['devices', 'Appareils', true],
     ['accounts', 'Comptes', role !== 'USER'],
     ['points', 'Points', true],
+    ['notices', 'Notifications', role === 'SUPER'],
     ['messages', `Messages${admin?.messages.length ? ` (${admin.messages.length})` : ''}`, role === 'SUPER'],
     ['logs', 'Historique', role === 'SUPER'],
     ['capacity', 'Capacité', role === 'SUPER'],
@@ -106,6 +108,7 @@ function Dashboard() {
       {data && tab === 'accounts' && <Accounts panel={data} busy={busy} act={act} />}
       {data && tab === 'points' && <Points panel={data} />}
       {admin && tab === 'capacity' && <Capacity busy={busy} act={act} />}
+      {data && role === 'SUPER' && tab === 'notices' && <Notices devices={data.devices} busy={busy} act={act} />}
       {data && tab === 'me' && <MyAccount me={data.me} busy={busy} act={act} />}
 
       {admin && tab === 'messages' && (admin.messages.length === 0

@@ -20,7 +20,9 @@ import com.example.data.local.epgKey
 import com.example.data.remote.CloudDeviceState
 import com.example.data.remote.CloudPlaylist
 import com.example.data.remote.CloudSyncResult
+import com.example.data.remote.AdminNotice
 import com.example.data.remote.IptvProtocolService
+import com.example.data.remote.MediaDetails
 import com.example.data.remote.ParsedPlaylistData
 import com.example.data.remote.SupabaseService
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +79,11 @@ class OrientRepository(
             }
         }
     }
+
+    suspend fun loadNotices(identity: DeviceIdentity): List<AdminNotice> =
+        if (SupabaseService.isConfigured()) SupabaseService.notices(identity) else emptyList()
+
+    suspend fun noticeRead(identity: DeviceIdentity, id: Long): Boolean = SupabaseService.noticeRead(identity, id)
 
     suspend fun isDeviceActive(mac: String): Boolean = dao.getDeviceByMac(mac)?.let {
         it.status == DeviceStatus.ACTIVE.name && (it.expirationDateMillis == 0L || it.expirationDateMillis > System.currentTimeMillis())
@@ -320,12 +327,19 @@ class OrientRepository(
 
     suspend fun getEpisodes(seriesId: Long): List<EpisodeEntity> = dao.getEpisodesForSeries(seriesId)
 
+    /** Épisode à regarder de chaque série commencée. */
+    val currentEpisodes: Flow<List<EpisodeEntity>> = dao.observeCurrentEpisodes()
+
+    suspend fun loadMovieDetails(movie: VodMovieEntity): MediaDetails? =
+        dao.getPlaylist(movie.playlistId)?.let { IptvProtocolService.fetchXtreamMovieDetails(it, movie) }
+
     /** Renvoie un message d'erreur, ou null si les épisodes sont disponibles. */
-    suspend fun loadEpisodes(series: SeriesEntity): String? {
+    suspend fun loadEpisodes(series: SeriesEntity, onDetails: (MediaDetails) -> Unit = {}): String? {
         if (series.remoteId.isEmpty()) return null
         val playlist = dao.getPlaylist(series.playlistId) ?: return tr("Playlist introuvable")
         return IptvProtocolService.fetchXtreamEpisodes(playlist, series).fold(
-            onSuccess = { episodes ->
+            onSuccess = { (episodes, details) ->
+                if (details != null) onDetails(details)
                 if (episodes.isNotEmpty()) dao.replaceEpisodes(series.id, episodes)
                 if (episodes.isEmpty()) tr("Aucun épisode disponible pour cette série") else null
             },

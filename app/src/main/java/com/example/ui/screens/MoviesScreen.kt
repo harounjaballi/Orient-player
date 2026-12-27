@@ -59,11 +59,17 @@ import com.example.ui.theme.OrientGold
 import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientTurquoise
 import com.example.ui.viewmodel.Catalog
+import com.example.data.remote.MediaDetails
+import com.example.data.remote.imageSize
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import com.example.ui.viewmodel.OrientNavTab
 
 private const val ALL_MOVIES = "Tous"
 private const val FAVORITE_MOVIES = "Favoris"
 private const val RESUME_MOVIES = "Reprise de lecture"
+internal const val WATCHED = "Historique Récent"
 
 @Composable
 fun MoviesScreen(
@@ -79,16 +85,20 @@ fun MoviesScreen(
     onSelectCategory: (String) -> Unit,
     onSelectMovie: (VodMovieEntity) -> Unit,
     onPlayMovie: (VodMovieEntity, Boolean) -> Unit,
-    onToggleFavorite: (VodMovieEntity) -> Unit
+    onToggleFavorite: (VodMovieEntity) -> Unit,
+    isDetailOpen: Boolean,
+    onOpenDetail: (Boolean) -> Unit,
+    loadDetails: suspend (VodMovieEntity) -> MediaDetails?
 ) {
     val movies = catalog.all
     // La recherche porte sur toute la rubrique ; choisir ensuite un bouquet l'affine.
     val results = searched(movies, searchQuery, ::findMovies)
     val isSearching = results.query.isNotEmpty()
     val list = remember { FocusRequester() }
+    val started = remember(catalog) { catalog.recent.filter { it.resumePositionMs > 0L } }
     val categories = remember(catalog, results.query, results.items) {
         if (isSearching) resultCategories(results.items) { it.category }
-        else listOfNotNull(if (catalog.recent.isNotEmpty()) OrientCategory(RESUME_MOVIES, catalog.recent.size) else null) +
+        else listOf(OrientCategory(RESUME_MOVIES, started.size), OrientCategory(WATCHED, catalog.recent.size)).filter { it.count > 0 } +
             catalog.categoryCounts.map { (name, count) -> OrientCategory(name, count) }
     }
     val category = if (isSearching && categories.none { it.name == selectedCategory }) ALL_MOVIES else selectedCategory
@@ -98,11 +108,23 @@ fun MoviesScreen(
         } else when (category) {
             ALL_MOVIES -> movies
             FAVORITE_MOVIES -> catalog.favorites
-            RESUME_MOVIES -> catalog.recent
+            RESUME_MOVIES -> started
+            WATCHED -> catalog.recent
             else -> catalog.category(category)
         }
     }
     val current = remember(movies, selectedMovie?.id) { selectedMovie?.let { selected -> movies.find { it.id == selected.id } } } ?: shown.firstOrNull()
+    val details by produceState<MediaDetails?>(null, current?.id) {
+        value = null
+        // Rien n'est demandé pour un film qu'on ne fait que survoler.
+        delay(250)
+        value = current?.let { loadDetails(it) }
+    }
+
+    if (isDetailOpen && current != null) {
+        MovieDetailPage(current, details, onPlayMovie, onToggleFavorite, onClose = { onOpenDetail(false) })
+        return
+    }
 
     OrientFrame(
         currentTab = OrientNavTab.MOVIES,
@@ -147,15 +169,17 @@ fun MoviesScreen(
             }
         }
         if (current == null) EmptyPanel(tr("Choisissez un film"), Modifier.weight(0.36f))
-        else MoviePanel(current, onPlayMovie, onToggleFavorite, Modifier.weight(0.36f))
+        else MoviePanel(current, details, onPlayMovie, onToggleFavorite, { onSelectMovie(current); onOpenDetail(true) }, Modifier.weight(0.36f))
     }
 }
 
 @Composable
 private fun MoviePanel(
     movie: VodMovieEntity,
+    details: MediaDetails?,
     onPlayMovie: (VodMovieEntity, Boolean) -> Unit,
     onToggleFavorite: (VodMovieEntity) -> Unit,
+    onOpenDetail: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -173,7 +197,7 @@ private fun MoviePanel(
         ) {
             Row {
                 Artwork(
-                    movie.posterUrl, movie.title,
+                    movie.posterUrl.imageSize("w500"), movie.title,
                     Modifier
                         .width(112.dp)
                         .aspectRatio(0.7f)
@@ -199,7 +223,7 @@ private fun MoviePanel(
                 ProgressLine(movie.resumePositionMs.toFloat() / movie.totalDurationMs, Modifier.fillMaxWidth())
             }
             Text(
-                text = movie.description.ifEmpty { tr("Résumé non disponible") },
+                text = details?.description.orEmpty().ifEmpty { movie.description }.ifEmpty { tr("Résumé non disponible") },
                 color = SoftText,
                 fontSize = 13.sp,
                 lineHeight = 18.sp
@@ -220,6 +244,7 @@ private fun MoviePanel(
                     .testTag("play_movie_button")
             ) { onPlayMovie(movie, true) }
             if (canResume) PillButton(tr("Début"), Icons.Default.Replay, primary = false) { onPlayMovie(movie, false) }
+            DetailButton(onOpenDetail)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier

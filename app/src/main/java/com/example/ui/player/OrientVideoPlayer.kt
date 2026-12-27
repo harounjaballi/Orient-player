@@ -109,6 +109,11 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private const val SAVE_INTERVAL_MS = 20_000L
+private const val RESUME_NOTICE_MS = 8_000L
+
+/** L'épisode suivant est proposé pendant les dernières secondes. */
+private const val NEXT_NOTICE_MS = 20_000L
+private const val SHORTEST_EPISODE_MS = 120_000L
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -209,6 +214,37 @@ fun OrientFullscreenVideoPlayer(
     }
     val scope = rememberCoroutineScope()
 
+    // Séries : intro à passer, épisode suivant. Reprise : rappel de l'endroit, avec retour au début.
+    var showIntroDialog by remember { mutableStateOf(false) }
+    var introPassed by remember(item) { mutableStateOf(false) }
+    var stopAfterEpisode by remember(item) { mutableStateOf(false) }
+    var showResumeNotice by remember(item) { mutableStateOf(item.startPositionMs > 0L && !item.isLiveChannel) }
+    val noticeFocus = remember { FocusRequester() }
+    val intro = SeriesPlayback.introOf(item.seriesId)
+    val isInIntro = hasStarted && intro != null && SeriesPlayback.introMode != IntroMode.OFF && !introPassed &&
+        currentPosMs >= intro.startMs && currentPosMs < intro.endMs - 1_000L
+    val leftMs = totalDurMs - currentPosMs
+    val showNextNotice = item.nextEpisode != null && hasStarted && !stopAfterEpisode &&
+        totalDurMs > SHORTEST_EPISODE_MS && currentPosMs > 0L && leftMs in 0L..NEXT_NOTICE_MS
+    val chainsEpisodes by rememberUpdatedState(SeriesPlayback.autoNext && !stopAfterEpisode)
+
+    fun skipIntro() {
+        introPassed = true
+        intro?.let { player.seekTo(it.endMs) }
+    }
+    LaunchedEffect(isInIntro) { if (isInIntro && SeriesPlayback.introMode == IntroMode.AUTO) skipIntro() }
+    LaunchedEffect(item, hasStarted) {
+        if (hasStarted && showResumeNotice) {
+            delay(RESUME_NOTICE_MS)
+            showResumeNotice = false
+        }
+    }
+    DisposableEffect(player, item) {
+        val session = NowPlaying.Session(player, item) { if (item.nextEpisode != null) { saveProgress(); onNextEpisode(0L) } }
+        NowPlaying.start(session)
+        onDispose { NowPlaying.stop(session) }
+    }
+
     // Attach Player.Listener for buffering, errors, auto-reconnect, tracks, and auto-next episode
     DisposableEffect(player, item) {
         var reconnection: Job? = null
@@ -243,7 +279,8 @@ fun OrientFullscreenVideoPlayer(
                     player.stop()
                     reconnectOrGiveUp("ENDED")
                 } else if (playbackState == Player.STATE_ENDED && !item.isLiveChannel && item.nextEpisode != null) {
-                    onNextEpisode(player.duration.coerceAtLeast(0L))
+                    val duration = player.duration.coerceAtLeast(0L)
+                    if (chainsEpisodes) onNextEpisode(duration) else onClose(duration, duration)
                 }
             }
 
@@ -370,7 +407,9 @@ fun OrientFullscreenVideoPlayer(
     }
 
     BackHandler {
-        if (remote && anyFocus && !videoFocused) videoFocus.requestFocus()
+        // Retour pendant l'annonce : l'épisode se termine sans enchaîner.
+        if (showNextNotice && SeriesPlayback.autoNext && (!remote || videoFocused)) stopAfterEpisode = true
+        else if (remote && anyFocus && !videoFocused) videoFocus.requestFocus()
         else onClose(player.currentPosition.coerceAtLeast(0L), player.duration.coerceAtLeast(0L))
     }
 
@@ -390,6 +429,15 @@ fun OrientFullscreenVideoPlayer(
                         if (player.isPlaying) player.pause() else player.play()
                         return@onKeyEvent true
                     }
+                    KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (!item.isLiveChannel) {
+                        if (code == KeyEvent.KEYCODE_MEDIA_REWIND) player.seekBack() else player.seekForward()
+                        return@onKeyEvent true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> if (item.nextEpisode != null) {
+                        saveProgress()
+                        onNextEpisode(0L)
+                        return@onKeyEvent true
+                    }
                     KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> if (item.isLiveChannel) {
                         onZapChannel(if (code == KeyEvent.KEYCODE_CHANNEL_UP) -1 else 1)
                         return@onKeyEvent true
@@ -404,11 +452,20 @@ fun OrientFullscreenVideoPlayer(
                             showControls = false
                             showChannelMenu = true
                         }
+                        isInIntro -> skipIntro()
+                        showNextNotice -> {
+                            saveProgress()
+                            onNextEpisode(0L)
+                        }
                         player.isPlaying -> player.pause()
                         else -> player.play()
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> if (item.isLiveChannel) onZapChannel(-1) else openButtons++
-                    KeyEvent.KEYCODE_DPAD_DOWN -> if (item.isLiveChannel) onZapChannel(1) else openButtons++
+                    KeyEvent.KEYCODE_DPAD_DOWN -> when {
+                        item.isLiveChannel -> onZapChannel(1)
+                        showResumeNotice -> runCatching { noticeFocus.requestFocus() }
+                        else -> openButtons++
+                    }
                     KeyEvent.KEYCODE_DPAD_LEFT -> if (item.isLiveChannel) openButtons++ else player.seekBack()
                     KeyEvent.KEYCODE_DPAD_RIGHT -> if (item.isLiveChannel) openButtons++ else player.seekForward()
                     else -> return@onKeyEvent false
@@ -591,6 +648,11 @@ fun OrientFullscreenVideoPlayer(
                         ) {
                             Text(if (useVlc) "VLC" else "ExoPlayer", color = Color.White, style = MaterialTheme.typography.labelMedium)
                         }
+
+                        if (item.seriesId != null) OutlinedButton(
+                            onClick = { showIntroDialog = true },
+                            modifier = Modifier.testTag("player_intro_button")
+                        ) { Text(tr("Intro"), color = Color.White, style = MaterialTheme.typography.labelMedium) }
 
                         // VLC choisit lui-même la qualité.
                         if (!useVlc) OutlinedButton(
@@ -792,6 +854,33 @@ fun OrientFullscreenVideoPlayer(
                 }
             }
         }
+
+        if (errorMessage == null) when {
+            showNextNotice -> PlayerNotice(
+                title = item.nextEpisode?.let { tr("Épisode suivant : S%1E%2", it.seasonNumber, it.episodeNumber) }.orEmpty(),
+                detail = if (SeriesPlayback.autoNext) tr("Dans %1 s • Retour pour annuler", leftMs / 1000L) else item.nextEpisode?.title.orEmpty(),
+                action = tr("Lire maintenant"), tag = "next_notice", modifier = Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 128.dp)
+            ) { saveProgress(); onNextEpisode(0L) }
+
+            isInIntro && SeriesPlayback.introMode == IntroMode.BUTTON -> PlayerNotice(
+                title = "", detail = "", action = tr("Passer l'intro"), tag = "intro_notice",
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 128.dp)
+            ) { skipIntro() }
+
+            showResumeNotice && hasStarted -> PlayerNotice(
+                title = tr("Reprise à %1", formatDurationMs(item.startPositionMs)), detail = if (remote) tr("Bas puis OK pour revenir au début") else "",
+                action = tr("Depuis le début"), tag = "resume_notice",
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 128.dp), buttonModifier = Modifier.focusRequester(noticeFocus)
+            ) {
+                showResumeNotice = false
+                player.seekTo(0L)
+            }
+        }
+    }
+
+    if (showIntroDialog && item.seriesId != null) {
+        val openedAt = remember { player.currentPosition.coerceAtLeast(0L) }
+        IntroDialog(item.seriesId, openedAt) { showIntroDialog = false }
     }
 
     // Quality Selection Dialog
@@ -1052,7 +1141,7 @@ fun OrientMiniPlayerPreview(
     }
 }
 
-private fun formatDurationMs(ms: Long): String {
+internal fun formatDurationMs(ms: Long): String {
     val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
     val hours = totalSeconds / 3600L
     val minutes = (totalSeconds % 3600L) / 60L

@@ -208,6 +208,9 @@ interface OrientDao {
     @Query("SELECT * FROM episodes WHERE seriesId = :seriesId ORDER BY seasonNumber ASC, episodeNumber ASC")
     suspend fun getEpisodesForSeries(seriesId: Long): List<EpisodeEntity>
 
+    @Query("SELECT episodes.* FROM series JOIN episodes ON episodes.id = series.lastWatchedEpisodeId WHERE series.lastWatchedEpisodeId > 0")
+    fun observeCurrentEpisodes(): Flow<List<EpisodeEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEpisodes(episodes: List<EpisodeEntity>)
 

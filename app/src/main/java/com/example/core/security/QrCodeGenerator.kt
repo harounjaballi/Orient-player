@@ -18,6 +18,10 @@ object QrCodeGenerator {
         val site = BuildConfig.CLIENT_SITE_URL.trim().trimEnd('/')
         val payload = if (site.startsWith("https://")) "$site/#mac=$virtualMac&key=$deviceKey"
         else "orientplayer://activate?mac=$virtualMac&code=$activationCode&key=$deviceKey"
+        return bitmap(payload, sizePx)
+    }
+
+    fun bitmap(payload: String, sizePx: Int = 512): Bitmap {
         return try {
             val hints = mapOf(
                 EncodeHintType.MARGIN to 1,

@@ -12,10 +12,11 @@ const MB = 1024 * 1024
 /**
  * Consommation d'un appareil, volontairement arrondie au-dessus :
  * - base : 1,4 Ko mesuré avec 20 000 appareils (fiche, playlist, historique), compté 2 Ko ;
- * - transfert : 2,5 Ko par contact, un contact toutes les 15 minutes, 4 heures par jour, 30 jours.
+ * - transfert : 2,5 Ko toutes les 15 minutes (statut, playlists) et 1 Ko toutes les 10 minutes (notifications),
+ *   4 heures par jour, 30 jours.
  */
 const DEVICE_DB = 2 * 1024
-const DEVICE_TRANSFER = 2.5 * 1024 * 4 * 4 * 30
+const DEVICE_TRANSFER = (2.5 * 4 + 1 * 6) * 1024 * 4 * 30
 
 /** Limites publiées sur supabase.com/pricing le 24/12/2026. */
 const OFFERS = {

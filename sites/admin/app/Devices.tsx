@@ -1,22 +1,24 @@
 'use client'
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { Act, dateTime, Device, errorText, Me, OFFERS, Panel, points, STATUS, supabase, until } from './shared'
+import { Act, ago, dateAndTime, Device, errorText, isOnline, Me, OFFERS, Panel, points, STATUS, supabase, until } from './shared'
 
 export default function Devices({ panel, busy, act }: { panel: Panel; busy: boolean; act: Act }) {
   const { me, devices } = panel
   const [filter, setFilter] = useState('')
   const [search, setSearch] = useState('')
+  const [order, setOrder] = useState<'created' | 'seen'>('created')
 
   const visible = useMemo(() => {
     const text = search.trim().toLowerCase()
     // La MAC se cherche aussi sans les « : ».
     const digits = text.replace(/[:\s-]/g, '')
-    return devices.filter((device) =>
+    const found = devices.filter((device) =>
       (!filter || device.status === filter) &&
       (!text || [device.mac, device.client_name, device.activation_code, device.model, device.owner_name].some((value) => value?.toLowerCase().includes(text)) ||
         (digits !== '' && device.mac.replaceAll(':', '').toLowerCase().includes(digits))))
-  }, [devices, filter, search])
+    return order === 'created' ? found : found.sort((a, b) => Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at))
+  }, [devices, filter, search, order])
 
   return <>
     <ActivateByMac me={me} devices={devices} busy={busy} act={act} />
@@ -29,12 +31,18 @@ export default function Devices({ panel, busy, act }: { panel: Panel; busy: bool
     <label style={{ marginBottom: 14 }}>Rechercher
       <input type="search" placeholder="MAC, nom du client, modèle ou revendeur" value={search} onChange={(event) => setSearch(event.target.value)} />
     </label>
+    <div className="row" style={{ marginBottom: 14 }}>
+      <span className="muted small">Trier par</span>
+      <button aria-pressed={order === 'created'} onClick={() => setOrder('created')}>Plus récents</button>
+      <button aria-pressed={order === 'seen'} onClick={() => setOrder('seen')}>Dernière connexion</button>
+      <span className="online">{devices.filter(isOnline).length} en ligne</span>
+    </div>
     {visible.length === 0
       ? <p className="muted">{devices.length > 0 ? 'Aucun appareil ne correspond.' : me.role === 'SUPER'
         ? 'Aucun appareil. Un appareil apparaît ici dès la première ouverture de l’application.'
         : 'Aucun client pour le moment. Saisissez l’adresse MAC de votre client ci-dessus pour l’activer.'}</p>
       : <div className="scroll"><table>
-        <thead><tr><th>Client</th><th>Appareil</th><th>Statut</th><th>Dernière connexion</th><th>Activer</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Client</th><th>Dernière connexion</th><th>Appareil</th><th>Statut</th><th>Activer</th><th>Actions</th></tr></thead>
         <tbody>{visible.map((device) => <DeviceRow key={device.mac} me={me} device={device} busy={busy} act={act} />)}</tbody>
       </table></div>}
   </>
@@ -138,6 +146,10 @@ function DeviceRow({ me, device, busy, act }: { me: Me; device: Device; busy: bo
           if (name !== null) update(null, name.trim(), 'Nom enregistré.')
         }}>Renommer</button>
       </td>
+      <td style={{ whiteSpace: 'nowrap' }}>
+        <strong>{dateAndTime(device.last_seen_at)}</strong><br />
+        {isOnline(device) ? <span className="online">En ligne</span> : <span className="muted">{ago(device.last_seen_at)}</span>}
+      </td>
       <td>
         <span className="mono">{device.mac}</span><br />
         <span className="muted">{device.model}<br />
@@ -145,7 +157,6 @@ function DeviceRow({ me, device, busy, act }: { me: Me; device: Device; busy: bo
           {device.playlist_count} playlist{device.playlist_count > 1 ? 's' : ''}</span>
       </td>
       <td><span className={`status ${device.status}`}>{STATUS[device.status]}</span><br /><span className="muted">{until(device)}</span></td>
-      <td>{dateTime(device.last_seen_at)}</td>
       <td>
         {device.plan === 'PERMANENT' && !blocked ? <span className="muted">Rien à renouveler</span> : <div className="row">
           <select aria-label={`Activation pour ${label}`} value={plan} onChange={(event) => setPlan(event.target.value)}>

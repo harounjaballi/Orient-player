@@ -2,12 +2,18 @@ package com.example.ui.viewmodel
 
 import com.example.ui.player.PlayerEngine
 import com.example.ui.player.PlayerEngines
+import com.example.ui.player.SeriesPlayback
+import com.example.core.ResumeNotification
 import com.example.ui.theme.OrientColors
 import com.example.core.i18n.AppText
 import com.example.core.i18n.tr
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.util.LruCache
+import androidx.annotation.VisibleForTesting
+import com.example.data.remote.AdminNotice
+import com.example.data.remote.MediaDetails
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.security.DeviceIdentity
@@ -100,6 +106,22 @@ data class RecommendedMediaItem(
     val series: SeriesEntity? = null,
     val views: Int = 0
 )
+
+/** Film ou épisode à poursuivre depuis l'accueil. */
+data class ContinueItem(
+    val lastWatchedMillis: Long,
+    val movie: VodMovieEntity? = null,
+    val series: SeriesEntity? = null,
+    val episode: EpisodeEntity? = null
+) {
+    val id: String get() = if (movie != null) "m${movie.id}" else "s${series?.id}"
+    val title: String get() = movie?.title ?: series?.title.orEmpty()
+    val posterUrl: String get() = movie?.posterUrl ?: series?.posterUrl.orEmpty()
+    val positionMs: Long get() = movie?.resumePositionMs ?: episode?.resumePositionMs ?: 0L
+    val durationMs: Long get() = movie?.totalDurationMs ?: episode?.totalDurationMs ?: 0L
+    val progress: Float get() = if (durationMs > 0L) positionMs.toFloat() / durationMs else 0f
+    val remainingMinutes: Long get() = if (positionMs > 0L && durationMs > positionMs) ((durationMs - positionMs) / 60_000L).coerceAtLeast(1L) else 0L
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrientViewModel(application: Application) : AndroidViewModel(application) {
@@ -301,10 +323,10 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, { it.lastWatchedMillis }) }.prepared()
 
     val movieCatalog: StateFlow<Catalog<VodMovieEntity>> = movies
-        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, { if (it.resumePositionMs > 0L) it.lastWatchedMillis.coerceAtLeast(1L) else 0L }) }.prepared()
+        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, { if (it.resumePositionMs > 0L) it.lastWatchedMillis.coerceAtLeast(1L) else it.lastWatchedMillis }) }.prepared()
 
     val seriesCatalog: StateFlow<Catalog<SeriesEntity>> = seriesList
-        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }) }.prepared()
+        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, { it.lastWatchedMillis }) }.prepared()
 
     /** Avec plusieurs playlists affichées ensemble, les bouquets de la première viennent d'abord. */
     private fun categoryOrder(playlistId: Long, rank: Int) = (playlistId shl 32) + rank
@@ -331,6 +353,174 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Films interrompus et séries en cours, du plus récent au plus ancien. */
+    val continueWatching: StateFlow<List<ContinueItem>> = combine(movies, seriesList, repository.currentEpisodes) { films, series, episodes ->
+        val byId = episodes.associateBy { it.id }
+        val started = films.filter { it.resumePositionMs > MIN_RESUME_MS }.map { ContinueItem(it.lastWatchedMillis, movie = it) }
+        val inProgress = series.mapNotNull { item ->
+            val episode = byId[item.lastWatchedEpisodeId] ?: return@mapNotNull null
+            // Position à zéro et durée connue : le dernier épisode a été vu jusqu'au bout.
+            if (episode.resumePositionMs == 0L && episode.totalDurationMs > 0L) null
+            else ContinueItem(item.lastWatchedMillis, series = item, episode = episode)
+        }
+        (started + inProgress).sortedByDescending { it.lastWatchedMillis }.take(CONTINUE_COUNT)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun resumeItem(item: ContinueItem) {
+        if (item.movie != null) playMovie(item.movie, resume = true)
+        else if (item.series != null && item.episode != null) playEpisode(item.series, item.episode, resume = true)
+    }
+
+    // --- NOTIFICATIONS DU PANEL ---
+    private val _notices = MutableStateFlow<List<AdminNotice>>(emptyList())
+    val notices: StateFlow<List<AdminNotice>> = _notices.asStateFlow()
+
+    /** Fermées ici mais pas encore signalées au serveur (réseau coupé) : elles ne doivent pas revenir. */
+    private val closedNotices = LinkedHashSet<Long>()
+
+    /** Appelée tant que l'app est à l'écran. */
+    suspend fun watchNotices() {
+        while (true) {
+            closedNotices.toList().forEach { if (repository.noticeRead(_deviceIdentity.value, it)) closedNotices -= it }
+            _notices.value = repository.loadNotices(_deviceIdentity.value).filter { it.id !in closedNotices }
+            delay(NOTICE_INTERVAL_MS)
+        }
+    }
+
+    fun closeNotice(id: Long) {
+        closedNotices += id
+        _notices.value = _notices.value.filter { it.id != id }
+        viewModelScope.launch { if (repository.noticeRead(_deviceIdentity.value, id)) closedNotices -= id }
+    }
+
+    @VisibleForTesting
+    fun showNotices(list: List<AdminNotice>) {
+        _notices.value = list
+    }
+
+    // --- ORIENT REMOTE ---
+    private val _showRemotePairing = MutableStateFlow(false)
+    val showRemotePairing: StateFlow<Boolean> = _showRemotePairing.asStateFlow()
+
+    fun setShowRemotePairing(show: Boolean) {
+        _showRemotePairing.value = show
+    }
+
+    private fun currentMovie() = _selectedMovieDetail.value?.let { selected -> movies.value.find { it.id == selected.id } }
+    private fun currentSeries() = _selectedSeriesDetail.value?.let { selected -> seriesList.value.find { it.id == selected.id } }
+
+    /** Chaîne, film ou série en cours de lecture, sinon choisi dans la rubrique affichée. */
+    private fun shownItem(): Any? {
+        val playing = _fullscreenPlayback.value
+        return when {
+            playing?.channelId != null -> channels.value.find { it.id == playing.channelId }
+            playing?.movieId != null -> movies.value.find { it.id == playing.movieId }
+            playing?.seriesId != null -> seriesList.value.find { it.id == playing.seriesId }
+            playing != null -> null
+            _currentTab.value == OrientNavTab.LIVE_TV -> channels.value.find { it.id == _selectedChannel.value?.id }
+            _currentTab.value == OrientNavTab.MOVIES -> currentMovie()
+            _currentTab.value == OrientNavTab.SERIES -> currentSeries()
+            else -> null
+        }
+    }
+
+    /** Null quand rien n'est choisi. */
+    fun shownFavorite(): Boolean? = when (val item = shownItem()) {
+        is LiveChannelEntity -> item.isFavorite
+        is VodMovieEntity -> item.isFavorite
+        is SeriesEntity -> item.isFavorite
+        else -> null
+    }
+
+    fun toggleShownFavorite() = toggleFavorite(shownItem())
+
+    private fun toggleFavorite(item: Any?) {
+        when (item) {
+            is LiveChannelEntity -> toggleChannelFavorite(item)
+            is VodMovieEntity -> toggleMovieFavorite(item)
+            is SeriesEntity -> toggleSeriesFavorite(item)
+        }
+    }
+
+    private fun findVisible(type: String, id: Long): Any? = when (type) {
+        "channel" -> visibleChannels.value.find { it.id == id }
+        "movie" -> movies.value.find { it.id == id }
+        "series" -> seriesList.value.find { it.id == id }
+        else -> null
+    }
+
+    fun removeFavorite(type: String, id: Long): Boolean {
+        val item = findVisible(type, id) ?: return false
+        toggleFavorite(item)
+        return true
+    }
+
+    fun remoteOpen(type: String, id: Long): Boolean {
+        when (val item = findVisible(type, id)) {
+            is LiveChannelEntity -> selectChannel(item, openFullscreen = true)
+            is VodMovieEntity -> openRecommendedItem(item.toHomeItem())
+            is SeriesEntity -> openRecommendedItem(item.toHomeItem())
+            else -> return false
+        }
+        return true
+    }
+
+    /** CH+ et CH- : change de chaîne, ou ouvre la dernière chaîne quand aucune n'est à l'écran. */
+    fun remoteChannel(delta: Int) {
+        if (_fullscreenPlayback.value?.isLiveChannel == true || (_fullscreenPlayback.value == null && _currentTab.value == OrientNavTab.LIVE_TV)) zapChannel(delta)
+        else if (_fullscreenPlayback.value == null) _selectedChannel.value?.let { selectChannel(it, openFullscreen = true) }
+    }
+
+    /** Texte écrit sur le téléphone : cherche dans la rubrique affichée, ou partout. */
+    fun remoteSearch(text: String) {
+        when (_currentTab.value) {
+            OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.SERIES -> searchInSection(text)
+            else -> {
+                selectTab(OrientNavTab.SEARCH)
+                updateSearchQuery(text)
+            }
+        }
+    }
+
+    private val openedAt = System.currentTimeMillis()
+
+    /** L'app passe en arrière-plan : rappelle le film ou l'épisode commencé pendant cette utilisation. */
+    fun remindToResume() {
+        if (!ResumeNotification.isUseful(context)) return
+        viewModelScope.launch {
+            delay(500) // la position vient d'être envoyée à la base
+            val item = continueWatching.value.firstOrNull() ?: return@launch
+            if (item.lastWatchedMillis >= openedAt && item.positionMs > 0L) ResumeNotification.show(context, item.title, item.remainingMinutes)
+        }
+    }
+
+    /** Appui sur le rappel : reprend la dernière lecture dès que le contenu est chargé. */
+    fun resumeLast() {
+        viewModelScope.launch {
+            if (_fullscreenPlayback.value != null) return@launch
+            isContentReady.first { it }
+            withTimeoutOrNull(MAX_READ_WAIT_MS) { continueWatching.first { it.isNotEmpty() } }?.first()?.let(::resumeItem)
+        }
+    }
+
+    /** Vrai quand la fiche du film ou de la série choisie est ouverte en grand. */
+    private val _isDetailOpen = MutableStateFlow(false)
+    val isDetailOpen: StateFlow<Boolean> = _isDetailOpen.asStateFlow()
+
+    fun setDetailOpen(open: Boolean) {
+        _isDetailOpen.value = open
+    }
+
+    private val movieDetails = LruCache<Long, MediaDetails>(DETAILS_KEPT)
+
+    /** Fiche complète d'un film, gardée en mémoire. */
+    suspend fun detailsOf(movie: VodMovieEntity): MediaDetails? =
+        movieDetails[movie.id] ?: repository.loadMovieDetails(movie)?.also { movieDetails.put(movie.id, it) }
+
+    /** Fiche de la série ouverte, avec son numéro. */
+    private val _seriesDetails = MutableStateFlow<Pair<Long, MediaDetails>?>(null)
+    val seriesDetails: StateFlow<Pair<Long, MediaDetails>?> = _seriesDetails.asStateFlow()
+
     private var catchUpJob: Job? = null
     private var episodesJob: Job? = null
     private var settledJob: Job? = null
@@ -338,6 +528,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         AppText.language = _language.value.code
+        SeriesPlayback.load(context)
         PlayerEngines.choice = PlayerEngine.entries.find { it.name == prefs.getString("player_engine", null) } ?: PlayerEngine.AUTO
         OrientColors.palette = _themeStyle.value.palette
         val firstImport = MutableStateFlow(false)
@@ -407,7 +598,10 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectTab(tab: OrientNavTab) {
-        if (tab != _currentTab.value) _sectionSearch.value = null
+        if (tab != _currentTab.value) {
+            _sectionSearch.value = null
+            _isDetailOpen.value = false
+        }
         _currentTab.value = tab
     }
 
@@ -436,6 +630,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
             _currentTab.value = OrientNavTab.SERIES
             openSeriesDetail(item.series)
         }
+        _isDetailOpen.value = true
     }
 
     fun loadRadios() {
@@ -461,6 +656,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     /** Recherche dans la rubrique affichée. Une nouvelle recherche repart de tous les bouquets. */
     fun searchInSection(query: String) {
         val tab = _currentTab.value
+        _isDetailOpen.value = false
         val isNew = query.isNotEmpty() && _sectionSearch.value?.let { it.first == tab && it.second.isNotEmpty() } != true
         if (isNew) when (tab) {
             OrientNavTab.LIVE_TV -> _selectedLiveCategory.value = "Toutes"
@@ -590,7 +786,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         if (series == null) return
         episodesJob = viewModelScope.launch {
             _episodesMessage.value = tr("Chargement des épisodes…")
-            _episodesMessage.value = repository.loadEpisodes(series).orEmpty()
+            _episodesMessage.value = repository.loadEpisodes(series) { _seriesDetails.value = series.id to it }.orEmpty()
         }
     }
 
@@ -858,6 +1054,9 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_ACTIVATION_SEEN = "activation_seen"
         private const val MOST_WATCHED_COUNT = 16
+        private const val NOTICE_INTERVAL_MS = 10 * 60_000L
+        private const val CONTINUE_COUNT = 12
+        private const val DETAILS_KEPT = 60
         private const val VIEW_THRESHOLD_MS = 60_000L
         private const val MIN_RESUME_MS = 5_000L
         private const val FINISHED_RATIO = 0.95

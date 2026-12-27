@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Wifi
@@ -80,6 +81,11 @@ import com.example.ui.theme.OrientTextSecondary
 import com.example.ui.theme.OrientTurquoise
 import com.example.ui.theme.OrientTurquoiseGlow
 import com.example.ui.viewmodel.OrientNavTab
+import com.example.ui.viewmodel.ContinueItem
+import com.example.data.remote.imageSize
+import com.example.ui.theme.PanelBlue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.ui.viewmodel.RecommendedMediaItem
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -98,6 +104,8 @@ data class HomeCategoryCardSpec(
 fun HomeHubScreen(
     selectedCardIndex: Int,
     recommendedItems: List<RecommendedMediaItem>,
+    continueItems: List<ContinueItem>,
+    onContinue: (ContinueItem) -> Unit,
     activePlaylistName: String?,
     virtualMac: String,
     onFocusCard: (Int) -> Unit,
@@ -107,6 +115,7 @@ fun HomeHubScreen(
     onPlayRecommended: (RecommendedMediaItem) -> Unit,
     onSeeAllRecommended: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenRemote: () -> Unit,
     onOpenMacDialog: () -> Unit
 ) {
     val categoryCards = remember {
@@ -174,6 +183,200 @@ fun HomeHubScreen(
             val formattedDate = dateFmt.format(now).replaceFirstChar { it.uppercase() }
             currentDateStr = formattedDate
             delay(15_000L)
+        }
+    }
+
+    @Composable
+    fun CategoryCards() {
+        // 3. THE 6 CATEGORY CARDS ROW (Electric Blue & Turquoise Active Focus Glow)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(112.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            categoryCards.forEach { card ->
+                val isSelected = selectedCardIndex == card.index
+                val scale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.03f else 1.0f,
+                    label = "cardScale"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(if (isSelected) 1.12f else 1f)
+                        .fillMaxHeight()
+                        .scale(scale)
+                        .then(
+                            if (isSelected) {
+                                Modifier
+                                    .shadow(
+                                        elevation = 16.dp,
+                                        shape = RoundedCornerShape(14.dp),
+                                        ambientColor = OrientTurquoise,
+                                        spotColor = OrientElectricBlue
+                                    )
+                                    .border(
+                                        width = 2.2.dp,
+                                        brush = OrientGradients.ActiveBorderBrush,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                            } else {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = OrientBorderBlue,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                            }
+                        )
+                        .clip(RoundedCornerShape(14.dp))
+                        .then(if (isSelected) Modifier.focusRequester(firstCard) else Modifier)
+                        .onFocusChanged { if (it.isFocused) onFocusCard(card.index) }
+                        .clickable { onSelectCard(card.index, card.targetTab) }
+                        .testTag("home_card_${card.targetTab.name}")
+                ) {
+                    Image(
+                        painter = painterResource(id = card.artworkRes),
+                        colorFilter = OrientColors.palette.artFilter,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // Le texte est dessiné par l'app pour suivre la langue ; l'image garde l'icône et la flèche.
+                    Column(
+                        modifier = Modifier
+                            .align(AbsoluteAlignment.TopLeft)
+                            .padding(top = 61.dp)
+                            .fillMaxWidth(0.88f)
+                            .absolutePadding(left = if (narrow) 9.dp else 13.dp)
+                    ) {
+                        Text(
+                            tr(card.title), color = Color.White, fontSize = if (narrow) 11.5.sp else 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Left, modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            tr(card.subtitle), color = Color.White.copy(alpha = 0.85f), fontSize = if (narrow) 7.5.sp else 9.sp, lineHeight = 12.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Left, modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun MostWatched() {
+        // 4. "Les plus regardés" SECTION (nouveautés tant que rien n'a été regardé) + Electric Blue/Turquoise Pill "Voir tout >"
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(OrientGradients.PrimaryButtonBrush)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (recommendedItems.any { it.views == 0 }) tr("Nouveautés") else tr("Les plus regardés"),
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(OrientGradients.CardActiveSurfaceBrush)
+                        .border(1.dp, OrientTurquoiseGlow.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .clickable { onSeeAllRecommended() }
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                        .testTag("see_all_recommended_btn")
+                ) {
+                    Text(
+                        text = tr("Voir tout"),
+                        color = OrientTurquoise,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = tr("Voir tout"),
+                        tint = OrientTurquoise,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            if (recommendedItems.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(106.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, OrientBorderBlue, RoundedCornerShape(10.dp))
+                        .clickable { if (activePlaylistName == null) onAddPlaylist() else onChoosePlaylist() }
+                        .padding(horizontal = 20.dp)
+                        .testTag("home_add_playlist"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (activePlaylistName == null) tr("Ajoutez une playlist pour voir ici vos films et séries")
+                        else tr("Cette playlist ne contient ni film ni série"),
+                        color = OrientTextSecondary,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+
+            if (recommendedItems.isNotEmpty()) LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(106.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(end = 4.dp)
+            ) {
+                items(recommendedItems, key = { it.id }) { item ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(1.02f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                                width = 1.dp,
+                                color = OrientBorderBlue,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onPlayRecommended(item) }
+                            .testTag("rec_poster_${item.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (item.posterUrl.isEmpty()) Text(
+                            text = item.title,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            maxLines = 4,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                        AsyncImage(
+                            model = item.posterUrl.imageSize("w342"),
+                            contentDescription = "${item.title} (${item.categoryBadge})",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -326,6 +529,18 @@ fun HomeHubScreen(
                     )
 
                     IconButton(
+                        onClick = onOpenRemote,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(PanelBlue)
+                            .testTag("home_remote_btn")
+                    ) {
+                        Icon(Icons.Default.PhoneAndroid, contentDescription = tr("Utiliser le téléphone comme télécommande"), tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(modifier = Modifier.width(1.dp))
+
+                    IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier
                             .size(32.dp)
@@ -390,189 +605,60 @@ fun HomeHubScreen(
                 )
             }
 
-            // 3. THE 6 CATEGORY CARDS ROW (Electric Blue & Turquoise Active Focus Glow)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(112.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            if (continueItems.isEmpty()) {
+                CategoryCards()
+                MostWatched()
+            } else Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)
             ) {
-                categoryCards.forEach { card ->
-                    val isSelected = selectedCardIndex == card.index
-                    val scale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.03f else 1.0f,
-                        label = "cardScale"
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .weight(if (isSelected) 1.12f else 1f)
-                            .fillMaxHeight()
-                            .scale(scale)
-                            .then(
-                                if (isSelected) {
-                                    Modifier
-                                        .shadow(
-                                            elevation = 16.dp,
-                                            shape = RoundedCornerShape(14.dp),
-                                            ambientColor = OrientTurquoise,
-                                            spotColor = OrientElectricBlue
-                                        )
-                                        .border(
-                                            width = 2.2.dp,
-                                            brush = OrientGradients.ActiveBorderBrush,
-                                            shape = RoundedCornerShape(14.dp)
-                                        )
-                                } else {
-                                    Modifier.border(
-                                        width = 1.dp,
-                                        color = OrientBorderBlue,
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
-                                }
-                            )
-                            .clip(RoundedCornerShape(14.dp))
-                            .then(if (isSelected) Modifier.focusRequester(firstCard) else Modifier)
-                            .onFocusChanged { if (it.isFocused) onFocusCard(card.index) }
-                            .clickable { onSelectCard(card.index, card.targetTab) }
-                            .testTag("home_card_${card.targetTab.name}")
-                    ) {
-                        Image(
-                            painter = painterResource(id = card.artworkRes),
-                            colorFilter = OrientColors.palette.artFilter,
-                            contentDescription = null,
-                            contentScale = ContentScale.FillBounds,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        // Le texte est dessiné par l'app pour suivre la langue ; l'image garde l'icône et la flèche.
-                        Column(
-                            modifier = Modifier
-                                .align(AbsoluteAlignment.TopLeft)
-                                .padding(top = 61.dp)
-                                .fillMaxWidth(0.88f)
-                                .absolutePadding(left = if (narrow) 9.dp else 13.dp)
-                        ) {
-                            Text(
-                                tr(card.title), color = Color.White, fontSize = if (narrow) 11.5.sp else 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Left, modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                tr(card.subtitle), color = Color.White.copy(alpha = 0.85f), fontSize = if (narrow) 7.5.sp else 9.sp, lineHeight = 12.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Left, modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
+                CategoryCards()
+                ContinueWatching(continueItems, onContinue)
+                MostWatched()
             }
+        }
+    }
+}
 
-            // 4. "Les plus regardés" SECTION (nouveautés tant que rien n'a été regardé) + Electric Blue/Turquoise Pill "Voir tout >"
-            Column(modifier = Modifier.fillMaxWidth()) {
+/** Films interrompus et séries en cours : un appui reprend la lecture où elle s'est arrêtée. */
+@Composable
+private fun ContinueWatching(items: List<ContinueItem>, onContinue: (ContinueItem) -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(modifier = Modifier.fillMaxWidth().testTag("continue_watching")) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+            Box(modifier = Modifier.width(4.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(OrientGradients.PrimaryButtonBrush))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(tr("Continuer à regarder"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        LazyRow(modifier = Modifier.fillMaxWidth().height(92.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 4.dp)) {
+            items(items, key = { it.id }) { item ->
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .width(248.dp)
+                        .fillMaxHeight()
+                        .clip(shape)
+                        .background(PanelBlue)
+                        .border(1.dp, OrientBorderBlue, shape)
+                        .clickable { onContinue(item) }
+                        .testTag("continue_${item.id}")
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .width(4.dp)
-                                .height(18.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(OrientGradients.PrimaryButtonBrush)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (recommendedItems.any { it.views == 0 }) tr("Nouveautés") else tr("Les plus regardés"),
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(OrientGradients.CardActiveSurfaceBrush)
-                            .border(1.dp, OrientTurquoiseGlow.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                            .clickable { onSeeAllRecommended() }
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                            .testTag("see_all_recommended_btn")
-                    ) {
-                        Text(
-                            text = tr("Voir tout"),
-                            color = OrientTurquoise,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = tr("Voir tout"),
-                            tint = OrientTurquoise,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                if (recommendedItems.isEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(106.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, OrientBorderBlue, RoundedCornerShape(10.dp))
-                            .clickable { if (activePlaylistName == null) onAddPlaylist() else onChoosePlaylist() }
-                            .padding(horizontal = 20.dp)
-                            .testTag("home_add_playlist"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (activePlaylistName == null) tr("Ajoutez une playlist pour voir ici vos films et séries")
-                            else tr("Cette playlist ne contient ni film ni série"),
-                            color = OrientTextSecondary,
-                            fontSize = 14.sp
-                        )
-                    }
-                }
-
-                if (recommendedItems.isNotEmpty()) LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(106.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(end = 4.dp)
-                ) {
-                    items(recommendedItems, key = { it.id }) { item ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .aspectRatio(1.02f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(
-                                    width = 1.dp,
-                                    color = OrientBorderBlue,
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                                .clickable { onPlayRecommended(item) }
-                                .testTag("rec_poster_${item.id}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (item.posterUrl.isEmpty()) Text(
-                                text = item.title,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                maxLines = 4,
-                                modifier = Modifier.padding(8.dp)
+                    Artwork(item.posterUrl.imageSize("w342"), item.title, Modifier.fillMaxHeight().aspectRatio(0.7f))
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Text(item.title, color = Color.White, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (item.episode != null) Text(
+                                "S${item.episode.seasonNumber} E${item.episode.episodeNumber} • ${item.episode.title}",
+                                color = OrientTextSecondary, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
-                            AsyncImage(
-                                model = item.posterUrl,
-                                contentDescription = "${item.title} (${item.categoryBadge})",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                            Text(
+                                when {
+                                    item.remainingMinutes > 0L -> tr("Reste %1 min", item.remainingMinutes)
+                                    item.episode != null && item.positionMs == 0L -> tr("Épisode suivant")
+                                    else -> tr("Reprendre")
+                                },
+                                color = OrientTurquoise, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1
                             )
+                            ProgressLine(item.progress, Modifier.fillMaxWidth())
                         }
                     }
                 }

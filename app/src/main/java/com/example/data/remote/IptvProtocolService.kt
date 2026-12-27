@@ -287,12 +287,24 @@ object IptvProtocolService {
         return ParsedPlaylistData(channels, movies, series)
     }
 
-    /** Épisodes d'une série Xtream, chargés à l'ouverture de sa fiche. */
-    suspend fun fetchXtreamEpisodes(playlist: PlaylistConfigEntity, series: SeriesEntity): Result<List<EpisodeEntity>> =
+    /** Fiche d'un film Xtream, ou null si le serveur n'en donne pas. Son numéro est à la fin de son adresse. */
+    suspend fun fetchXtreamMovieDetails(playlist: PlaylistConfigEntity, movie: VodMovieEntity): MediaDetails? =
+        withContext(Dispatchers.IO) {
+            val streamId = movie.streamUrl.substringBefore('?').substringAfterLast('/').substringBeforeLast('.')
+            if (playlist.username.isEmpty() || streamId.isEmpty() || !streamId.all(Char::isDigit)) return@withContext null
+            try {
+                getJson(xtreamUrl(playlist, "get_vod_info", "vod_id" to streamId)).optJSONObject("info")?.let(MediaDetails::of)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+    /** Épisodes et fiche d'une série Xtream, chargés à son ouverture. */
+    suspend fun fetchXtreamEpisodes(playlist: PlaylistConfigEntity, series: SeriesEntity): Result<Pair<List<EpisodeEntity>, MediaDetails?>> =
         withContext(Dispatchers.IO) {
             try {
                 val root = getJson(xtreamUrl(playlist, "get_series_info", "series_id" to series.remoteId))
-                Result.success(parseXtreamEpisodes(root, playlist, series))
+                Result.success(parseXtreamEpisodes(root, playlist, series) to root.optJSONObject("info")?.let(MediaDetails::of))
             } catch (e: Exception) {
                 Result.failure(e)
             }
