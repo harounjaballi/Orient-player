@@ -188,7 +188,7 @@ class OrientRepository(
         return results.map { it.message }
     }
 
-    private fun PlaylistConfigEntity.isOlderThan(limit: Long) = lastUpdatedMillis == 0L || lastUpdatedMillis <= limit
+    private fun PlaylistConfigEntity.isOlderThan(limit: Long) = lastUpdatedMillis <= 1L || lastUpdatedMillis <= limit
 
     private class RefreshResult(val playlistId: Long, val message: String, val epgUrl: String = "", val epgChannelIds: Set<String> = emptySet())
 

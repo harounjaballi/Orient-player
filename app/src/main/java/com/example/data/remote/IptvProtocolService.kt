@@ -122,7 +122,35 @@ object IptvProtocolService {
             )
             if (!hasM3uHeader) throw Exception(tr("Ce lien ne renvoie pas une playlist M3U"))
             parsed
+        }.withServerCategoryOrder(playlist)
+
+    /**
+     * Un lien M3U range les chaînes à sa façon, pas selon les bouquets. Quand il vient d'un serveur Xtream,
+     * on demande à ce serveur l'ordre de ses bouquets ; s'il ne répond pas, l'ordre du fichier est gardé.
+     */
+    private fun ParsedPlaylistData.withServerCategoryOrder(playlist: PlaylistConfigEntity): ParsedPlaylistData {
+        val (server, username, password) = xtreamCredentials(playlist.serverUrl) ?: return this
+        val account = playlist.copy(serverUrl = server, username = username, password = password)
+        fun ranks(action: String): Map<String, Int> {
+            val ranks = HashMap<String, Int>()
+            xtreamCategories(account, action).values.forEach { ranks.merge(it.name.trim(), it.rank, ::minOf) }
+            return ranks
         }
+        return try {
+            val live = ranks("get_live_categories")
+            if (live.isEmpty()) return this
+            val movie = if (movies.isEmpty()) emptyMap() else ranks("get_vod_categories")
+            val show = if (series.isEmpty()) emptyMap() else ranks("get_series_categories")
+            // Un bouquet inconnu du serveur vient après les autres, dans l'ordre du fichier.
+            copy(
+                channels = channels.map { it.copy(categoryRank = live[it.category] ?: (live.size + it.categoryRank)) },
+                movies = movies.map { it.copy(categoryRank = movie[it.category] ?: (movie.size + it.categoryRank)) },
+                series = series.map { (item, episodes) -> item.copy(categoryRank = show[item.category] ?: (show.size + item.categoryRank)) to episodes }
+            )
+        } catch (_: Exception) {
+            this
+        }
+    }
 
     /** Analyse un contenu M3U ligne par ligne, sans limite de taille. */
     fun parseM3uContent(rawLines: Sequence<String>, playlistId: Long): ParsedPlaylistData {
@@ -193,11 +221,12 @@ object IptvProtocolService {
                 }
             }
         }
-        // Films et séries gardent leur ancien numéro d'une mise à jour à l'autre : l'ordre du fichier est donc noté ici.
+        // Bouquets dans l'ordre où le fichier les cite.
+        val channelRanks = HashMap<String, Int>()
         val movieRanks = HashMap<String, Int>()
         val seriesRanks = HashMap<String, Int>()
         return ParsedPlaylistData(
-            channels,
+            channels.map { it.copy(categoryRank = channelRanks.getOrPut(it.category) { channelRanks.size }) },
             movies.map { it.copy(categoryRank = movieRanks.getOrPut(it.category) { movieRanks.size }) },
             series.values.map { (item, episodes) ->
                 item.copy(

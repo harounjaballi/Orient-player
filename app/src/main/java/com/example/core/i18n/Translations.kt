@@ -35,6 +35,7 @@ private val PLACEHOLDER = Regex("%[1-9]")
 
 /** Français vers (anglais, arabe). */
 internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
+    "Coupure : retour au direct…" to ("Interrupted: back to live…" to "انقطاع: العودة إلى البث المباشر…"),
     "La version %1 est prête. Vos playlists, favoris et réglages sont conservés." to ("Version %1 is ready. Your playlists, favourites and settings are kept." to "الإصدار %1 جاهز. ستبقى قوائمك ومفضلاتك وإعداداتك."),
     "Mettre à jour" to ("Update" to "تحديث"),
     "Téléchargement : %1 %" to ("Downloading: %1 %" to "جارٍ التنزيل: %1 %"),
