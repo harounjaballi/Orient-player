@@ -110,9 +110,15 @@ import com.example.ui.viewmodel.OrientViewModel
 @Composable
 fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
     val notices by viewModel.notices.collectAsStateWithLifecycle()
+    val update by viewModel.update.collectAsStateWithLifecycle()
     val playback by viewModel.fullscreenPlayback.collectAsStateWithLifecycle()
     Box(modifier = Modifier.fillMaxSize()) {
         MainContent(viewModel, remote)
+        // Jamais pendant une vidéo.
+        if (playback == null) UpdateDialog(
+            update, onDownload = { viewModel.downloadUpdate(it) }, onInstall = { viewModel.installUpdate(it) },
+            onOpenPermission = { viewModel.openUpdatePermission() }, onDismiss = { viewModel.dismissUpdate() }
+        )
         AdminNoticeHost(notices, isPlaying = playback != null, onClose = { viewModel.closeNotice(it) })
     }
 }
@@ -149,6 +155,7 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
     val movieCatalog by viewModel.movieCatalog.collectAsStateWithLifecycle()
     val seriesCatalog by viewModel.seriesCatalog.collectAsStateWithLifecycle()
     val visibleChannels by viewModel.visibleChannels.collectAsStateWithLifecycle()
+    val update by viewModel.update.collectAsStateWithLifecycle()
     val continueItems by viewModel.continueWatching.collectAsStateWithLifecycle()
     val isDetailOpen by viewModel.isDetailOpen.collectAsStateWithLifecycle()
     val seriesDetails by viewModel.seriesDetails.collectAsStateWithLifecycle()
@@ -463,6 +470,8 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
                 )
 
                 OrientNavTab.SETTINGS -> SettingsScreen(
+                    update = update,
+                    onCheckUpdate = { viewModel.checkForUpdate() },
                     identity = identity,
                     currentLanguage = language,
                     currentTheme = themeStyle,
