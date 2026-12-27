@@ -383,14 +383,14 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         updater.onReturn()
         if (!AppUpdater.isEnabled) return
         while (true) {
-            val wait = lastUpdateCheck + UPDATE_INTERVAL_MS - SystemClock.elapsedRealtime()
-            if (lastUpdateCheck > 0L && wait > 0L) delay(wait)
-            updater.check(announce = false)
-            lastUpdateCheck = SystemClock.elapsedRealtime()
+            delay((nextUpdateCheck - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            // Une télé qui vient de s'allumer n'a pas toujours Internet : on réessaie vite.
+            val answered = updater.check(announce = false)
+            nextUpdateCheck = SystemClock.elapsedRealtime() + if (answered) UPDATE_INTERVAL_MS else UPDATE_RETRY_MS
         }
     }
 
-    private var lastUpdateCheck = 0L
+    private var nextUpdateCheck = 0L
 
     fun checkForUpdate() {
         viewModelScope.launch { updater.check(announce = true) }
@@ -1089,6 +1089,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_ACTIVATION_SEEN = "activation_seen"
         private const val MOST_WATCHED_COUNT = 16
+        private const val UPDATE_RETRY_MS = 60_000L
         private const val UPDATE_INTERVAL_MS = 6 * 60 * 60_000L
         private const val NOTICE_INTERVAL_MS = 10 * 60_000L
         private const val CONTINUE_COUNT = 12

@@ -52,10 +52,10 @@ class AppUpdater(private val context: Context, private val releases: String = RE
         OldDeviceCertificates.applyTo(OkHttpClient.Builder()).connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
-    /** Avec [announce], dit aussi qu'il n'y a rien de nouveau : l'utilisateur vient de le demander. */
-    suspend fun check(announce: Boolean) {
+    /** Avec [announce], dit aussi qu'il n'y a rien de nouveau : l'utilisateur vient de le demander. Faux si GitHub n'a pas répondu. */
+    suspend fun check(announce: Boolean): Boolean {
         val before = _state.value
-        if (before is UpdateState.Downloading || before is UpdateState.Checking) return
+        if (before is UpdateState.Downloading || before is UpdateState.Checking) return true
         if (announce) _state.value = UpdateState.Checking
         val latest = withContext(Dispatchers.IO) {
             try { latestBuild() } catch (_: IOException) { null }
@@ -68,6 +68,7 @@ class AppUpdater(private val context: Context, private val releases: String = RE
                 if (announce) UpdateState.UpToDate else UpdateState.None
             }
         }
+        return latest != null
     }
 
     private fun UpdateState.isAbout(build: Int) =

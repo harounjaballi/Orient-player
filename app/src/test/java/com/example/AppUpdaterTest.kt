@@ -52,7 +52,7 @@ class AppUpdaterTest {
     @Test
     fun sansInternetRienNeSAffiche() = runBlocking {
         val updater = AppUpdater(ApplicationProvider.getApplicationContext<Context>(), "http://127.0.0.1:1")
-        updater.check(announce = false)
+        assertEquals(false, updater.check(announce = false))
         assertEquals(UpdateState.None, updater.state.value)
         updater.check(announce = true)
         assertEquals(UpdateState.CheckFailed, updater.state.value)
