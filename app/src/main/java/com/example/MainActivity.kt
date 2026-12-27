@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) resumeIfAsked(intent)
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { model.watchNotices() } }
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { model.watchUpdates() } }
         setContent {
             val orientViewModel = model
             val themeStyle by orientViewModel.themeStyle.collectAsStateWithLifecycle()

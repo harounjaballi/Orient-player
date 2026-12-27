@@ -7,6 +7,9 @@
     <!-- Rappel de reprise, sur téléphone -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Mise à jour depuis l'app : Android demande toujours l'accord de l'utilisateur -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Compatible Android TV, Android Box & Smartphone -->
     <uses-feature
         android:name="android.software.leanback"
@@ -42,6 +45,15 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_files" />
+        </provider>
     </application>
 
 </manifest>

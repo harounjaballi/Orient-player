@@ -35,6 +35,21 @@ private val PLACEHOLDER = Regex("%[1-9]")
 
 /** Français vers (anglais, arabe). */
 internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
+    "La version %1 est prête. Vos playlists, favoris et réglages sont conservés." to ("Version %1 is ready. Your playlists, favourites and settings are kept." to "الإصدار %1 جاهز. ستبقى قوائمك ومفضلاتك وإعداداتك."),
+    "Mettre à jour" to ("Update" to "تحديث"),
+    "Téléchargement : %1 %" to ("Downloading: %1 %" to "جارٍ التنزيل: %1 %"),
+    "Android demande votre accord une seule fois : autorisez Orient Player à installer des applications. Si l'app se ferme, rouvrez-la et choisissez Mettre à jour." to ("Android asks for your permission once: allow Orient Player to install apps. If the app closes, open it again and choose Update." to "يطلب Android موافقتك مرة واحدة: اسمح لـ Orient Player بتثبيت التطبيقات. إذا أُغلق التطبيق فافتحه مجددًا واختر تحديث."),
+    "Ouvrir les réglages" to ("Open settings" to "فتح الإعدادات"),
+    "Le téléchargement est terminé. Confirmez l'installation à l'écran." to ("Download complete. Confirm the installation on screen." to "اكتمل التنزيل. أكّد التثبيت على الشاشة."),
+    "Installer" to ("Install" to "تثبيت"),
+    "La mise à jour n'a pas pu être téléchargée. Vérifiez Internet et l'espace libre, puis réessayez." to ("The update could not be downloaded. Check your Internet connection and free space, then try again." to "تعذّر تنزيل التحديث. تحقق من الإنترنت والمساحة المتاحة ثم أعد المحاولة."),
+    "Réessayer" to ("Try again" to "إعادة المحاولة"),
+    "Nouvelle version disponible" to ("New version available" to "يتوفر إصدار جديد"),
+    "Plus tard" to ("Later" to "لاحقًا"),
+    "Rechercher une mise à jour" to ("Check for updates" to "البحث عن تحديث"),
+    "Recherche…" to ("Checking…" to "جارٍ البحث…"),
+    "Vous avez la dernière version." to ("You have the latest version." to "لديك أحدث إصدار."),
+    "Recherche impossible. Vérifiez Internet." to ("Could not check. Check your Internet connection." to "تعذّر البحث. تحقق من الإنترنت."),
     "Continuer à regarder" to ("Continue watching" to "متابعة المشاهدة"),
     "Reste %1 min" to ("%1 min left" to "بقي %1 د"),
     "Épisode suivant" to ("Next episode" to "الحلقة التالية"),

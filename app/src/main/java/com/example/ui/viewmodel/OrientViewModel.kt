@@ -4,6 +4,9 @@ import com.example.ui.player.PlayerEngine
 import com.example.ui.player.PlayerEngines
 import com.example.ui.player.SeriesPlayback
 import com.example.core.ResumeNotification
+import com.example.core.AppUpdater
+import com.example.core.UpdateState
+import android.os.SystemClock
 import com.example.ui.theme.OrientColors
 import com.example.core.i18n.AppText
 import com.example.core.i18n.tr
@@ -370,6 +373,38 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         if (item.movie != null) playMovie(item.movie, resume = true)
         else if (item.series != null && item.episode != null) playEpisode(item.series, item.episode, resume = true)
     }
+
+    // --- MISE À JOUR DE L'APP ---
+    private val updater = AppUpdater(context)
+    val update: StateFlow<UpdateState> = updater.state
+
+    /** Appelée tant que l'app est à l'écran : cherche au démarrage, puis de temps en temps. */
+    suspend fun watchUpdates() {
+        updater.onReturn()
+        if (!AppUpdater.isEnabled) return
+        while (true) {
+            delay((nextUpdateCheck - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            // Une télé qui vient de s'allumer n'a pas toujours Internet : on réessaie vite.
+            val answered = updater.check(announce = false)
+            nextUpdateCheck = SystemClock.elapsedRealtime() + if (answered) UPDATE_INTERVAL_MS else UPDATE_RETRY_MS
+        }
+    }
+
+    private var nextUpdateCheck = 0L
+
+    fun checkForUpdate() {
+        viewModelScope.launch { updater.check(announce = true) }
+    }
+
+    fun downloadUpdate(build: Int) {
+        viewModelScope.launch { updater.download(build) }
+    }
+
+    fun installUpdate(build: Int) = updater.install(build)
+
+    fun openUpdatePermission() = updater.openPermissionSettings()
+
+    fun dismissUpdate() = updater.dismiss()
 
     // --- NOTIFICATIONS DU PANEL ---
     private val _notices = MutableStateFlow<List<AdminNotice>>(emptyList())
@@ -1054,6 +1089,8 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_ACTIVATION_SEEN = "activation_seen"
         private const val MOST_WATCHED_COUNT = 16
+        private const val UPDATE_RETRY_MS = 60_000L
+        private const val UPDATE_INTERVAL_MS = 6 * 60 * 60_000L
         private const val NOTICE_INTERVAL_MS = 10 * 60_000L
         private const val CONTINUE_COUNT = 12
         private const val DETAILS_KEPT = 60

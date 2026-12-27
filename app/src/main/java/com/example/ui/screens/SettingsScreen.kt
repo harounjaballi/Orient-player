@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import com.example.BuildConfig
+import com.example.core.UpdateState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import com.example.core.i18n.tr
@@ -85,7 +86,9 @@ fun SettingsScreen(
     onUpdateParental: (enabled: Boolean, currentPin: String, newPin: String) -> Unit,
     onRefreshPlaylists: () -> Unit,
     onClearCache: () -> Unit,
-    onResetApp: () -> Unit
+    onResetApp: () -> Unit,
+    update: UpdateState,
+    onCheckUpdate: () -> Unit
 ) {
     var currentPinInput by remember { mutableStateOf("") }
     var newPinInput by remember { mutableStateOf("") }
@@ -428,6 +431,17 @@ fun SettingsScreen(
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(tr("Version %1", BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                        PillButton(tr("Rechercher une mise à jour"), null, primary = false, modifier = Modifier.testTag("settings_update"), onClick = onCheckUpdate)
+                        val result = when (update) {
+                            UpdateState.Checking -> tr("Recherche…")
+                            UpdateState.UpToDate -> tr("Vous avez la dernière version.")
+                            UpdateState.CheckFailed -> tr("Recherche impossible. Vérifiez Internet.")
+                            else -> ""
+                        }
+                        Text(result, style = MaterialTheme.typography.bodySmall, color = OrientTurquoise)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
