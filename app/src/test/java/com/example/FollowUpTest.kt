@@ -5,6 +5,7 @@ import com.example.core.CrashReports
 import com.example.core.Diagnostics
 import com.example.core.Renewal
 import com.example.data.local.DeviceEntity
+import com.example.data.local.LiveChannelEntity
 import com.example.data.local.PlaylistConfigEntity
 import com.example.data.remote.IptvProtocolService
 import com.example.ui.viewmodel.Catalog
@@ -104,6 +105,7 @@ class FollowUpTest {
             "/fichier" to (200 to ByteArray(2_000_000)),
             "/refus" to (403 to ByteArray(1)),
             "/player_api.php" to (200 to """{"user_info":{"auth":1,"status":"Active","active_cons":"1","max_connections":"2"}}""".toByteArray()),
+            "/guide/player_api.php" to (200 to """{"epg_listings":[{"title":"TWF0Y2g=","description":"","start_timestamp":"1800000000","stop_timestamp":"1800003600"}]}""".toByteArray()),
             "/vieux/player_api.php" to (200 to """{"user_info":{"auth":1,"status":"Expired"}}""".toByteArray())
         )
         val server = ServerSocket(0)
@@ -129,6 +131,11 @@ class FollowUpTest {
             assertTrue(Diagnostics.megabits(listOf("$base/refus", "$base/fichier")) {}!! > 0)
             assertNull(Diagnostics.megabits(listOf("$base/refus")) {})
             fun playlist(url: String) = PlaylistConfigEntity(deviceMac = "", name = "P", protocol = "XTREAM", serverUrl = url, username = "u", password = "p")
+            // Un lien M3U d'un serveur Xtream donne aussi le guide de ce serveur.
+            val m3u = PlaylistConfigEntity(deviceMac = "", name = "P", protocol = "M3U", serverUrl = "$base/guide/get.php?username=u&password=p&type=m3u_plus")
+            fun chaine(url: String) = LiveChannelEntity(playlistId = 1, channelNumber = 1, name = "C", category = "", logoUrl = "", streamUrl = url)
+            assertEquals(listOf("Match"), IptvProtocolService.fetchGuide(m3u, chaine("$base/guide/u/p/12.ts")).map { it.title })
+            assertEquals(0, IptvProtocolService.fetchGuide(m3u.copy(serverUrl = "$base/liste.m3u"), chaine("$base/12.ts")).size)
             val good = IptvProtocolService.check(playlist(base))
             assertEquals(listOf(1, 2, null), listOf(good.connections, good.maxConnections, good.error))
             assertEquals("Compte Xtream non actif : Expired", IptvProtocolService.check(playlist("$base/vieux")).error)

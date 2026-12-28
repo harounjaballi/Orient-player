@@ -40,7 +40,7 @@ object PlayerEngines {
 
     fun create(context: Context, vlc: Boolean, isLive: () -> Boolean): Player =
         if (vlc) VlcPlayer(context, isLive)
-        else iptvPlayerBuilder(context).setSeekBackIncrementMs(10_000L).setSeekForwardIncrementMs(10_000L).build()
+        else iptvPlayerBuilder(context).setSeekBackIncrementMs(10_000L).setSeekForwardIncrementMs(10_000L).build().also { TrackPreferences.applyTo(it) }
 }
 
 /** Le flux contient un son ou une image que cet appareil ne sait pas décoder (AC3, DTS, MPEG-2…). */
@@ -76,6 +76,7 @@ internal fun VideoSurface(player: Player, resizeMode: Int, keepScreenOn: Boolean
             update = { view ->
                 view.player = player
                 view.resizeMode = resizeMode
+                TrackPreferences.applyTo(view.subtitleView)
                 view.keepScreenOn = keepScreenOn
             },
             onRelease = { view -> view.player = null },

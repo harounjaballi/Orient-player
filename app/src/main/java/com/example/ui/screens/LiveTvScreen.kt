@@ -5,6 +5,8 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
+import com.example.ui.theme.FocusedRow
+import com.example.ui.theme.staysInList
 import com.example.ui.theme.usesRemote
 import com.example.ui.theme.VioletLight
 import com.example.ui.theme.Violet
@@ -36,7 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -158,6 +160,7 @@ fun LiveTvScreen(
                 listKey = category + results.query,
                 emptyMessage = if (isSearching) tr("Aucun résultat pour « %1 »", results.query) else tr("Aucune chaîne ici"),
                 showSelected = !isSearching,
+                hasSearchAbove = true,
                 hasPlaylist = channels.isNotEmpty(),
                 isImporting = isImporting,
                 isLocked = ::isLocked,
@@ -291,8 +294,11 @@ internal fun ChannelPanel(
     modifier: Modifier = Modifier,
     emptyMessage: String = tr("Aucune chaîne ici"),
     /** Faux pour une recherche : la liste commence par le meilleur résultat, pas par la chaîne en cours. */
-    showSelected: Boolean = true
+    showSelected: Boolean = true,
+    /** Un champ de recherche est au-dessus de la liste : haut doit pouvoir y mener. */
+    hasSearchAbove: Boolean = false
 ) {
+    val focusedRow = remember { FocusedRow() }
     val listState = remember(listKey) { LazyListState() }
     LaunchedEffect(selectedChannelId, listState) {
         val index = channels.indexOfFirst { it.id == selectedChannelId }
@@ -319,6 +325,7 @@ internal fun ChannelPanel(
         state = listState,
         contentPadding = PaddingValues(end = 7.dp),
         modifier = modifier
+            .staysInList(focusedRow, channels.lastIndex, upLeaves = hasSearchAbove)
             .fillMaxHeight()
             .panel()
             .drawWithContent {
@@ -337,14 +344,14 @@ internal fun ChannelPanel(
                 }
             }
     ) {
-        items(channels, key = { it.id }) { channel ->
+        itemsIndexed(channels, key = { _, channel -> channel.id }) { index, channel ->
             ChannelRow(
                 channel = channel,
                 selected = channel.id == selectedChannelId,
                 locked = isLocked(channel),
                 onClick = { onClick(channel) },
                 onToggleFavorite = { onToggleFavorite(channel) },
-                modifier = if (channel.id == selectedChannelId) Modifier.focusRequester(selectedRow) else Modifier
+                modifier = focusedRow.row(index).then(if (channel.id == selectedChannelId) Modifier.focusRequester(selectedRow) else Modifier)
             )
         }
     }
@@ -405,7 +412,7 @@ internal fun ChannelRow(
 
 /** Logo fourni par la playlist ; les initiales de la chaîne restent visibles s'il manque. */
 @Composable
-private fun ChannelLogo(channel: LiveChannelEntity, width: Dp, height: Dp) {
+internal fun ChannelLogo(channel: LiveChannelEntity, width: Dp, height: Dp) {
     var loaded by remember(channel.logoUrl) { mutableStateOf(false) }
     Box(
         contentAlignment = Alignment.Center,

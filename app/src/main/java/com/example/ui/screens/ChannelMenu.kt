@@ -89,6 +89,7 @@ internal fun ChannelMenu(
                 pinned = OrientCategory("Favoris", catalog.favorites.size),
                 selected = category,
                 onSelect = { category = it },
+                isClosed = true,
                 modifier = Modifier.weight(0.42f).fillMaxHeight()
             )
             Box(modifier = Modifier.weight(0.58f).fillMaxHeight().then(focus.target)) {

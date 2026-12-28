@@ -31,6 +31,7 @@ import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
@@ -309,6 +310,28 @@ class ScreensTest {
     }
 
     @Test
+    fun guideTvEnGrille() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.visibleChannels.value.isNotEmpty() }
+        rule.runOnUiThread { assertEquals(true, viewModel.openGuide()) }
+        val deux = viewModel.visibleChannels.value.first { it.name == "Chaîne 2" }
+        waitFor { rule.mainClock.advanceTimeBy(300); viewModel.guidePrograms.value[deux.id]?.size == 2 }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Le journal").fetchSemanticsNodes().let { assertEquals(1, it.size) }
+        capture("guide_tv")
+        // Au doigt : une fois pour choisir, une seconde fois pour ouvrir.
+        rule.onNodeWithText("Le journal").performClick()
+        rule.waitForIdle()
+        assertEquals("détail et case", 2, rule.onAllNodesWithText("Le journal").fetchSemanticsNodes().size)
+        rule.onAllNodesWithText("Le journal")[1].performClick()
+        waitFor { viewModel.fullscreenPlayback.value?.title == "2. Chaîne 2" }
+        rule.runOnUiThread { assertEquals("depuis une chaîne", true, viewModel.openGuide()) }
+        assertEquals(null, viewModel.fullscreenPlayback.value)
+    }
+
+    @Test
     fun rangerLesBouquets() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
@@ -355,6 +378,23 @@ class ScreensTest {
         assertEquals("37. Chaîne 37", viewModel.fullscreenPlayback.value?.title)
         rule.runOnUiThread { viewModel.typeChannelDigit(9); viewModel.typeChannelDigit(9); viewModel.openTypedChannel() }
         assertEquals("numéro inconnu : rien ne change", "Chaîne 37", viewModel.selectedChannel.value?.name)
+        // 0 : la chaîne d'avant, aller et retour. Les chaînes traversées en zappant ne comptent pas.
+        val trente = viewModel.visibleChannels.value.first { it.name == "Chaîne 30" }
+        // Le temps de Robolectric n'avance que sur demande : assez pour « s'arrêter » sur une chaîne.
+        fun regarder() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        regarder()
+        rule.runOnUiThread { viewModel.selectChannel(trente, true) }
+        regarder()
+        waitFor { viewModel.previousChannel.value?.name == "Chaîne 37" }
+        rule.runOnUiThread { viewModel.typeChannelDigit(0); viewModel.openTypedChannel() }
+        assertEquals("Chaîne 37", viewModel.selectedChannel.value?.name)
+        regarder()
+        waitFor { viewModel.previousChannel.value?.name == "Chaîne 30" }
+        // Zapper deux fois sans s'arrêter : on revient à la 37, pas à la 38.
+        rule.runOnUiThread { viewModel.zapChannel(1); viewModel.zapChannel(1) }
+        waitFor { viewModel.previousChannel.value?.name == "Chaîne 37" }
+        regarder()
+        waitFor { viewModel.previousChannel.value?.name == "Chaîne 37" }
         rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(0L, 0L) }
     }
 
@@ -623,6 +663,7 @@ class ScreensTest {
     private fun essai(prefix: String) {
         val identity = VirtualMacManager.getOrCreateDeviceIdentity(rule.activity)
         var sorties = 0
+        var numero = ""
         fun ouvrir(status: String, joursRestants: Double) {
             val device = DeviceEntity(
                 virtualMac = identity.virtualMac, installationId = identity.installationId, activationCode = identity.activationCode,
@@ -633,7 +674,7 @@ class ScreensTest {
             )
             rule.runOnUiThread {
                 rule.activity.setContent {
-                    OrientPlayerTheme { ActivationScreen(identity, device, status, "Serveur connecté", false, onRefresh = {}, onExit = { sorties++ }) }
+                    OrientPlayerTheme { ActivationScreen(identity, device, status, "Serveur connecté", false, numero, onRefresh = {}, onExit = { sorties++ }) }
                 }
             }
             rule.waitForIdle()
@@ -646,6 +687,10 @@ class ScreensTest {
         capture("${prefix}_termine")
         rule.onNodeWithText("Exit").performClick()
         assertEquals(1, sorties)
+        numero = "21620123456"
+        ouvrir("EXPIRED", -0.1)
+        rule.onNodeWithContentDescription("QR code WhatsApp").assertExists()
+        capture("${prefix}_whatsapp")
     }
 
     /** Sans serveur, l'app est active : il suffit de passer l'écran d'activation. */

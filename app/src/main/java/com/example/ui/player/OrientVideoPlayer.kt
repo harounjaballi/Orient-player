@@ -38,6 +38,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Forward10
@@ -122,6 +124,8 @@ fun OrientFullscreenVideoPlayer(
     item: ActivePlaybackItem,
     onClose: (positionMs: Long, durationMs: Long) -> Unit,
     onZapChannel: (delta: Int) -> Unit,
+    /** Null : aucune autre chaîne n'a encore été regardée. */
+    onPreviousChannel: (() -> Unit)?,
     onSaveProgress: (positionMs: Long, durationMs: Long) -> Unit,
     onNextEpisode: (durationMs: Long) -> Unit,
     /** Bouquets et chaînes, ouverts par OK pendant une chaîne en direct. Reçoit de quoi se fermer. */
@@ -148,6 +152,7 @@ fun OrientFullscreenVideoPlayer(
     var showQualityDialog by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
 
     var availableAudioTracks by remember { mutableStateOf(emptyMap<String, TrackSelectionOverride>()) }
     var unsupportedAudioTracks by remember { mutableStateOf(emptySet<String>()) }
@@ -311,6 +316,7 @@ fun OrientFullscreenVideoPlayer(
                 val audioTracks = LinkedHashMap<String, TrackSelectionOverride>()
                 val textTracks = LinkedHashMap<String, TrackSelectionOverride>()
                 var playingAudio = ""
+                var shownText = "Désactivés"
                 for (group in tracks.groups) {
                     if (group.type == C.TRACK_TYPE_AUDIO) {
                         for (i in 0 until group.length) {
@@ -330,7 +336,9 @@ fun OrientFullscreenVideoPlayer(
                         for (i in 0 until group.length) {
                             val format = group.getTrackFormat(i)
                             val label = format.label ?: format.language?.uppercase(Locale.ROOT) ?: tr("Sous-titre #%1", textTracks.size + 1)
-                            textTracks[if (label in textTracks) "$label #${textTracks.size + 1}" else label] = TrackSelectionOverride(group.mediaTrackGroup, i)
+                            val name = if (label in textTracks) "$label #${textTracks.size + 1}" else label
+                            textTracks[name] = TrackSelectionOverride(group.mediaTrackGroup, i)
+                            if (group.isTrackSelected(i)) shownText = name
                         }
                     }
                 }
@@ -338,6 +346,7 @@ fun OrientFullscreenVideoPlayer(
                 unsupportedAudioTracks = unsupported
                 availableSubtitles = textTracks
                 selectedAudioLabel = playingAudio
+                selectedSubtitleLabel = shownText
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -444,7 +453,7 @@ fun OrientFullscreenVideoPlayer(
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN || showChannelMenu) return@onKeyEvent false
                 val code = event.nativeKeyEvent.keyCode
                 // Les chiffres composent un numéro de chaîne, affiché par l'écran principal.
-                if (code == KeyEvent.KEYCODE_BACK || digitOf(code) != null) return@onKeyEvent false
+                if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_GUIDE || code == KeyEvent.KEYCODE_LAST_CHANNEL || digitOf(code) != null) return@onKeyEvent false
                 showControls = true
                 keyCount++
                 when (code) {
@@ -687,6 +696,14 @@ fun OrientFullscreenVideoPlayer(
                             Text(selectedQualityLabel.substringBefore(" "), color = Color.White, style = MaterialTheme.typography.labelMedium)
                         }
 
+                        if (item.isLiveChannel && onPreviousChannel != null) IconButton(onClick = onPreviousChannel, modifier = Modifier.testTag("player_previous_button")) {
+                            Icon(Icons.Default.SwapHoriz, contentDescription = tr("Revenir à la chaîne d'avant"), tint = Color.White)
+                        }
+
+                        IconButton(onClick = { showSleepDialog = true }, modifier = Modifier.testTag("player_sleep_button")) {
+                            Icon(Icons.Default.Bedtime, contentDescription = tr("Minuterie de sommeil"), tint = if (SleepTimer.minutes == null) Color.White else OrientTurquoise)
+                        }
+
                         IconButton(
                             onClick = {
                                 resizeMode = when (resizeMode) {
@@ -904,6 +921,11 @@ fun OrientFullscreenVideoPlayer(
     if (showIntroDialog && item.seriesId != null) {
         val openedAt = remember { player.currentPosition.coerceAtLeast(0L) }
         IntroDialog(item.seriesId, openedAt) { showIntroDialog = false }
+    }
+
+    if (showSleepDialog) SleepTimer.Dialog { showSleepDialog = false }
+    LaunchedEffect(SleepTimer.isDue) {
+        if (SleepTimer.isDue) onClose(player.currentPosition.coerceAtLeast(0L), player.duration.coerceAtLeast(0L))
     }
 
     // Quality Selection Dialog

@@ -48,6 +48,9 @@ object IptvProtocolService {
         .followSslRedirects(true)
         .build()
 
+    /** Assez pour une journée, sans demander tout le guide. */
+    private const val GUIDE_PROGRAMS = 48
+
     private val adultPattern = Regex("(?:\\badult|xxx|\\+\\s?18|\\b18\\s?\\+|\\bporn|للكبار)", RegexOption.IGNORE_CASE)
 
     fun isAdultLabel(label: String): Boolean = adultPattern.containsMatchIn(label)
@@ -431,10 +434,10 @@ object IptvProtocolService {
     // --- GUIDE TV ET REPLAY ---
 
     /** Programmes en cours et à venir d'une chaîne Xtream. */
-    suspend fun fetchXtreamEpg(playlist: PlaylistConfigEntity, channel: LiveChannelEntity): List<EpgProgramEntity> =
+    suspend fun fetchXtreamEpg(playlist: PlaylistConfigEntity, channel: LiveChannelEntity, limit: Int = 12): List<EpgProgramEntity> =
         withContext(Dispatchers.IO) {
             try {
-                val url = xtreamUrl(playlist, "get_short_epg", "stream_id" to channel.remoteId, "limit" to "12")
+                val url = xtreamUrl(playlist, "get_short_epg", "stream_id" to channel.remoteId, "limit" to limit.toString())
                 epgListings(getJson(url)).mapNotNull { item ->
                     val start = item.optLong("start_timestamp") * 1000
                     val end = item.optLong("stop_timestamp") * 1000
@@ -448,6 +451,16 @@ object IptvProtocolService {
                 emptyList()
             }
         }
+
+    /** Programmes d'une journée. Un lien M3U fourni par un serveur Xtream donne aussi accès au guide de ce serveur. */
+    suspend fun fetchGuide(playlist: PlaylistConfigEntity, channel: LiveChannelEntity): List<EpgProgramEntity> {
+        if (playlist.protocol == "XTREAM") return fetchXtreamEpg(playlist, channel, GUIDE_PROGRAMS)
+        if (playlist.protocol != "M3U") return emptyList()
+        val (server, username, password) = xtreamCredentials(playlist.serverUrl) ?: return emptyList()
+        val streamId = Regex("/(\\d+)(?:\\.\\w+)?$").find(channel.streamUrl.substringBefore('?'))?.groupValues?.get(1) ?: return emptyList()
+        val account = playlist.copy(serverUrl = server, username = username, password = password)
+        return fetchXtreamEpg(account, channel.copy(remoteId = streamId), GUIDE_PROGRAMS)
+    }
 
     /** Émissions passées encore disponibles en replay sur une chaîne Xtream, de la plus récente à la plus ancienne. */
     suspend fun fetchXtreamCatchUp(playlist: PlaylistConfigEntity, channel: LiveChannelEntity): Result<List<CatchUpProgram>> =
