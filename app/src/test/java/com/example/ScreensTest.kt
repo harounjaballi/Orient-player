@@ -384,13 +384,12 @@ class ScreensTest {
         rule.runOnUiThread { viewModel.selectChannel(trente, true) }
         waitFor { viewModel.visibleChannels.value.find { it.id == trente.id }!!.lastWatchedMillis > 0L }
         waitFor { viewModel.previousChannel.value?.name == "Chaîne 37" }
-        rule.runOnUiThread { viewModel.zapChannel(1); viewModel.zapChannel(1) }
-        waitFor { viewModel.previousChannel.value?.name == "Chaîne 30" }
-        rule.runOnUiThread { viewModel.selectChannel(trente, true) }
-        waitFor { viewModel.previousChannel.value?.name == "Chaîne 37" }
         rule.runOnUiThread { viewModel.typeChannelDigit(0); viewModel.openTypedChannel() }
         assertEquals("Chaîne 37", viewModel.selectedChannel.value?.name)
         waitFor { viewModel.previousChannel.value?.name == "Chaîne 30" }
+        // Zapper deux fois sans s'arrêter : on revient à la 37, pas à la 38.
+        rule.runOnUiThread { viewModel.zapChannel(1); viewModel.zapChannel(1) }
+        waitFor { viewModel.previousChannel.value?.name == "Chaîne 37" }
         rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(0L, 0L) }
     }
 
