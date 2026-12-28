@@ -269,8 +269,9 @@ private fun GuideGrid(
                 }
                 if (key.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
                 val target = when (key.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP -> if (at.row > 0) at.copy(row = at.row - 1) else null
-                    KeyEvent.KEYCODE_DPAD_DOWN -> if (at.row < channels.lastIndex) at.copy(row = at.row + 1) else null
+                    // Aux deux bouts, on reste dans le bouquet choisi.
+                    KeyEvent.KEYCODE_DPAD_UP -> at.copy(row = (at.row - 1).coerceAtLeast(0))
+                    KeyEvent.KEYCODE_DPAD_DOWN -> at.copy(row = (at.row + 1).coerceAtMost(channels.lastIndex))
                     KeyEvent.KEYCODE_CHANNEL_UP -> at.copy(row = (at.row - PAGE_ROWS).coerceAtLeast(0))
                     KeyEvent.KEYCODE_CHANNEL_DOWN -> at.copy(row = (at.row + PAGE_ROWS).coerceAtMost(channels.lastIndex))
                     KeyEvent.KEYCODE_DPAD_LEFT -> at.left(programsOf(channel), first)

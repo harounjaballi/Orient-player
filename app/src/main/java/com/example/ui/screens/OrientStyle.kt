@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.FocusedRow
+import com.example.ui.theme.staysInList
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.flow.first
@@ -65,6 +67,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -347,23 +350,28 @@ internal fun CategoryPanel(
     modifier: Modifier = Modifier,
     defaultIcon: ImageVector = Icons.Default.Folder,
     /** Liste à droite. La première ligne est à la hauteur du champ de recherche : la flèche droite irait dans ce champ. */
-    list: FocusRequester? = null
+    list: FocusRequester? = null,
+    /** Haut et bas s'arrêtent aux deux bouts, au lieu de passer dans la liste des chaînes. */
+    isClosed: Boolean = false
 ) {
+    val focusedRow = remember { FocusedRow() }
+    val lastRow = categories.size + 1
     Column(
         modifier = modifier
+            .then(if (isClosed) Modifier.staysInList(focusedRow, if (pinned != null) lastRow else lastRow - 1) else Modifier)
             .fillMaxWidth()
             .panel()
     ) {
         if (first != null) {
             val toList = if (list == null) Modifier else Modifier.focusProperties { right = list }
-            CategoryRow(first, selected == first.name, defaultIcon, toList) { onSelect(first.name) }
+            CategoryRow(first, selected == first.name, defaultIcon, toList.then(focusedRow.row(0))) { onSelect(first.name) }
         }
         LazyColumn(modifier = Modifier.weight(1f)) {
-            items(categories) { category ->
-                CategoryRow(category, selected == category.name, defaultIcon) { onSelect(category.name) }
+            itemsIndexed(categories) { index, category ->
+                CategoryRow(category, selected == category.name, defaultIcon, focusedRow.row(index + 1)) { onSelect(category.name) }
             }
         }
-        if (pinned != null) CategoryRow(pinned, selected == pinned.name, defaultIcon) { onSelect(pinned.name) }
+        if (pinned != null) CategoryRow(pinned, selected == pinned.name, defaultIcon, focusedRow.row(lastRow)) { onSelect(pinned.name) }
     }
 }
 

@@ -1,5 +1,7 @@
 package com.example.ui.theme
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import android.view.KeyEvent
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.FocusInteraction
@@ -118,5 +120,27 @@ internal class TvFocusIndication private constructor(private val outline: Boolea
                 )
             }
         }
+    }
+}
+
+/** Ligne d'une liste où se trouve la sélection ; -1 quand elle est ailleurs. */
+internal class FocusedRow {
+    var index = -1
+
+    fun row(position: Int): Modifier = Modifier.onFocusChanged {
+        if (it.hasFocus) index = position else if (index == position) index = -1
+    }
+}
+
+/**
+ * Au bout de la liste, haut et bas ne font rien : sans cela, la sélection saute vers la colonne voisine.
+ * Avec [upLeaves], un nouvel appui sur haut quitte la liste, mais pas un appui long.
+ */
+internal fun Modifier.staysInList(focused: FocusedRow, lastIndex: Int, upLeaves: Boolean = false): Modifier = onPreviewKeyEvent { event ->
+    val key = event.nativeKeyEvent
+    key.action == KeyEvent.ACTION_DOWN && when (key.keyCode) {
+        KeyEvent.KEYCODE_DPAD_UP -> focused.index == 0 && (!upLeaves || key.repeatCount > 0)
+        KeyEvent.KEYCODE_DPAD_DOWN -> focused.index == lastIndex
+        else -> false
     }
 }
