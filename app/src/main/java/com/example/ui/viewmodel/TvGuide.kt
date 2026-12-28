@@ -89,7 +89,7 @@ class GuideLoader(private val scope: CoroutineScope, private val now: () -> Long
     /** Remplace la demande précédente : les lignes déjà quittées ne sont pas chargées. */
     fun show(channels: List<LiveChannelEntity>) {
         wanted = channels
-        while (workers < MAX_AT_ONCE && wanted.count(::isDue) > workers) {
+        while (workers < MAX_AT_ONCE && wanted.any(::isDue)) {
             workers++
             scope.launch {
                 try {

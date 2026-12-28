@@ -316,7 +316,7 @@ class ScreensTest {
         waitFor { viewModel.visibleChannels.value.isNotEmpty() }
         rule.runOnUiThread { assertEquals(true, viewModel.openGuide()) }
         val deux = viewModel.visibleChannels.value.first { it.name == "Chaîne 2" }
-        waitFor { viewModel.guidePrograms.value[deux.id]?.size == 2 }
+        waitFor { rule.mainClock.advanceTimeBy(300); viewModel.guidePrograms.value[deux.id]?.size == 2 }
         rule.waitForIdle()
         rule.onAllNodesWithText("Le journal").fetchSemanticsNodes().let { assertEquals(1, it.size) }
         capture("guide_tv")
