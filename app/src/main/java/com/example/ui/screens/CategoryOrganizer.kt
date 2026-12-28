@@ -48,6 +48,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.core.i18n.tr
 import com.example.ui.theme.OrientDeepNavy
 import com.example.ui.theme.OrientGradients
+import com.example.ui.theme.SoftText
 import com.example.ui.viewmodel.CatalogSection
 import com.example.ui.viewmodel.CategoryLayout
 import kotlinx.coroutines.launch
