@@ -35,7 +35,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.core.Diagnostics
-import com.example.core.UpdateState
 import com.example.core.i18n.tr
 import com.example.core.security.DeviceIdentity
 import com.example.data.local.PlaylistConfigEntity
@@ -54,7 +53,7 @@ private data class Reading(val text: String, val health: Health)
 
 /** Internet, serveurs et version, pour trouver d'où vient un problème. Les mesures se suivent : ensemble, elles se fausseraient. */
 @Composable
-internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<PlaylistConfigEntity>, update: UpdateState, onCheckUpdate: () -> Unit, onDismiss: () -> Unit) {
+internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<PlaylistConfigEntity>, hasNewerVersion: suspend () -> Boolean?, onDismiss: () -> Unit) {
     val readings = remember { mutableStateMapOf<String, Reading>() }
     var run by remember { mutableIntStateOf(0) }
     val closeFocus = remember { FocusRequester() }
@@ -68,7 +67,6 @@ internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<Playlist
     }
     LaunchedEffect(run) {
         readings.clear()
-        onCheckUpdate()
         val ping = Diagnostics.internetMillis()
         readings["internet"] = when {
             ping == null -> Reading(tr("Pas de réponse"), Health.BAD)
@@ -93,6 +91,11 @@ internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<Playlist
                 else -> Reading("${check.millis} ms", if (check.millis < 1_500) Health.GOOD else Health.WEAK)
             }
         }
+        readings["version"] = when (hasNewerVersion()) {
+            true -> Reading(tr("%1, une nouvelle version existe", BuildConfig.VERSION_NAME), Health.WEAK)
+            false -> Reading(tr("%1, la dernière", BuildConfig.VERSION_NAME), Health.GOOD)
+            null -> Reading(BuildConfig.VERSION_NAME, Health.GOOD)
+        }
         val orient = SupabaseService.responseMillis(identity)
         readings["orient"] = if (orient == null) Reading(tr("Pas de réponse"), Health.BAD) else Reading("$orient ms", if (orient < 1_500) Health.GOOD else Health.WEAK)
     }
@@ -107,12 +110,7 @@ internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<Playlist
                     Line(tr("Vitesse"), readings["speed"])
                     tested.forEach { Line(tr("Serveur de %1", it.name), readings["playlist${it.id}"]) }
                     Line(tr("Serveur Orient Player"), readings["orient"])
-                    Line(tr("Version de l'application"), when (update) {
-                        UpdateState.UpToDate -> Reading(tr("%1, la dernière", BuildConfig.VERSION_NAME), Health.GOOD)
-                        UpdateState.Checking -> Reading(BuildConfig.VERSION_NAME, Health.WAITING)
-                        is UpdateState.Available -> Reading(tr("%1, une nouvelle version existe", BuildConfig.VERSION_NAME), Health.WEAK)
-                        else -> Reading(BuildConfig.VERSION_NAME, Health.GOOD)
-                    })
+                    Line(tr("Version de l'application"), readings["version"])
                     Line(tr("Appareil"), Reading("${identity.deviceModel}, Android ${Build.VERSION.RELEASE}", Health.GOOD))
                     Line("MAC", Reading(identity.virtualMac, Health.GOOD))
                 }

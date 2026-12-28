@@ -277,8 +277,8 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
         )
     }
     if (showDiagnostic) DiagnosticDialog(
-        identity, if (activePlaylist == null) playlists else listOf(activePlaylist), update,
-        onCheckUpdate = { viewModel.checkForUpdate() }, onDismiss = { showDiagnostic = false }
+        identity, if (activePlaylist == null) playlists else listOf(activePlaylist),
+        hasNewerVersion = { viewModel.hasNewerVersion() }, onDismiss = { showDiagnostic = false }
     )
 
     // Ces écrans ont leur propre barre du haut et leur propre barre de commandes (OrientFrame).

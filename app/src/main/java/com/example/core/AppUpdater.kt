@@ -52,6 +52,11 @@ class AppUpdater(private val context: Context, private val releases: String = RE
         OldDeviceCertificates.applyTo(OkHttpClient.Builder()).connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
 
+    /** Pour le diagnostic, sans rien proposer à l'écran. Null si GitHub n'a pas répondu. */
+    suspend fun hasNewer(): Boolean? = withContext(Dispatchers.IO) {
+        try { latestBuild() > BuildConfig.VERSION_CODE } catch (_: IOException) { null }
+    }
+
     /** Avec [announce], dit aussi qu'il n'y a rien de nouveau : l'utilisateur vient de le demander. Faux si GitHub n'a pas répondu. */
     suspend fun check(announce: Boolean): Boolean {
         val before = _state.value

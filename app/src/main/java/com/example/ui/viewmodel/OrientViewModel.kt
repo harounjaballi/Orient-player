@@ -425,6 +425,8 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
 
     private var nextUpdateCheck = 0L
 
+    suspend fun hasNewerVersion(): Boolean? = updater.hasNewer()
+
     fun checkForUpdate() {
         viewModelScope.launch { updater.check(announce = true) }
     }
