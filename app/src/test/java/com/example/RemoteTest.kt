@@ -67,6 +67,13 @@ class RemoteTest {
         assertEquals(200, status)
         assertEquals(403, ask("/pair", body).first)
         val key = JSONObject(answer).getString("key")
+        // Rien n'est permis avant l'accord donné sur la télévision.
+        assertEquals(202, ask("/state", key = key).first)
+        assertEquals(202, ask("/command", """{"action":"ok"}""", key).first)
+        assertEquals(emptyList<String>(), received)
+        val request = pairing.request!!
+        assertEquals("iPhone" to JSONObject(answer).getInt("number"), request.phone.name to request.number)
+        pairing.approve(request)
         assertEquals("Accueil", JSONObject(ask("/state", key = key).second).getString("screen"))
         assertEquals(200, ask("/command", """{"action":"ok"}""", key).first)
         assertEquals(listOf("ok"), received)
@@ -77,13 +84,40 @@ class RemoteTest {
     }
 
     @Test
+    fun unTelephoneRefuseNEntrePas() {
+        val refused = pairing.ask(pairing.newCode(), "x")!!
+        val shown = pairing.request!!
+        pairing.refuse()
+        assertEquals(401, ask("/state", key = refused.key).first)
+        // Un appui en retard n'autorise ni l'ancienne demande, ni la suivante.
+        val next = pairing.ask(pairing.newCode(), "y")!!
+        pairing.approve(shown)
+        assertEquals(202, ask("/state", key = next.key).first)
+        pairing.approve(pairing.request!!)
+        assertEquals(401, ask("/state", key = refused.key).first)
+        assertEquals(200, ask("/state", key = next.key).first)
+    }
+
+    /** Un invité déjà connecté ne peut pas faire entrer un autre téléphone. */
+    @Test
+    fun unTelephoneNEnAutorisePasUnAutre() {
+        val first = pairing.ask(pairing.newCode(), "x")!!
+        pairing.approve(pairing.request!!)
+        pairing.ask(pairing.newCode(), "y")
+        assertEquals(200 to """{"done":false}""", ask("/command", """{"action":"ok"}""", first.key))
+        assertEquals(emptyList<String>(), received)
+        pairing.refuse()
+        assertEquals(200 to """{"done":true}""", ask("/command", """{"action":"ok"}""", first.key))
+    }
+
+    @Test
     fun unCodePerimeEstRefuse() {
         val code = pairing.newCode(now = 0L)
-        assertNull(pairing.accept(code, "x", now = 6 * 60_000L))
-        assertNotNull(pairing.accept(code, "x", now = 60_000L))
+        assertNull(pairing.ask(code, "x", now = 6 * 60_000L))
+        assertNotNull(pairing.ask(code, "x", now = 60_000L))
         val annule = pairing.newCode()
         pairing.cancelCode()
-        assertNull(pairing.accept(annule, "x"))
+        assertNull(pairing.ask(annule, "x"))
     }
 
     @Test

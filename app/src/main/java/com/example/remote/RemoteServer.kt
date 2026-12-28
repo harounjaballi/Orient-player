@@ -85,13 +85,17 @@ class RemoteServer(private val pairing: RemotePairing, private val target: Remot
             request.method == "GET" && request.path == "/" -> Response(200, target.page(), "text/html")
             request.method == "POST" && request.path == "/pair" -> {
                 val body = JSONObject(request.body)
-                val key = pairing.accept(body.optString("code"), body.optString("name"))
-                if (key == null) Response(403) else Response(200, JSONObject().put("key", key).toString())
+                val reply = pairing.ask(body.optString("code"), body.optString("name"))
+                if (reply == null) Response(403) else Response(200, JSONObject().put("key", reply.key).put("number", reply.number).toString())
             }
+            // L'accord n'est pas encore donné sur la télévision.
+            pairing.isWaiting(request.headers["x-orient-key"].orEmpty()) -> Response(202)
             // L'en-tête spécial empêche aussi un autre site ouvert sur le téléphone d'envoyer des commandes.
             !pairing.isAllowed(request.headers["x-orient-key"].orEmpty()) -> Response(401)
             request.method == "GET" && request.path == "/state" -> Response(200, target.state().toString())
             request.method == "GET" && request.path == "/favorites" -> Response(200, target.favorites().toString())
+            // Un téléphone déjà connecté ne doit pas pouvoir répondre « Autoriser » à la place de la télévision.
+            request.method == "POST" && request.path == "/command" && pairing.request != null -> Response(200, """{"done":false}""")
             request.method == "POST" && request.path == "/command" ->
                 Response(200, JSONObject().put("done", target.command(JSONObject(request.body))).toString())
             else -> Response(404)
@@ -140,7 +144,7 @@ class RemoteServer(private val pairing: RemotePairing, private val target: Remot
     private class Response(val status: Int, val body: String = "{}", val type: String = "application/json") {
         fun bytes(): ByteArray {
             val content = body.toByteArray(Charsets.UTF_8)
-            val head = "HTTP/1.1 $status ${if (status == 200) "OK" else "Error"}\r\nContent-Type: $type; charset=utf-8\r\n" +
+            val head = "HTTP/1.1 $status ${if (status < 300) "OK" else "Error"}\r\nContent-Type: $type; charset=utf-8\r\n" +
                 "Content-Length: ${content.size}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +
                 "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
             return head.toByteArray(Charsets.US_ASCII) + content
