@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Accounts from './Accounts'
+import Backup from './Backup'
 import Capacity from './Capacity'
 import Crashes from './Crashes'
 import Devices from './Devices'
@@ -16,7 +17,7 @@ const ACTIONS: Record<string, string> = {
   NOUVEL_APPAREIL: 'Nouvel appareil', ABONNEMENT: 'Activation', PLAYLIST: 'Playlist enregistrée',
   PLAYLIST_SUPPRIMEE: 'Playlist supprimée', BLOCAGE: 'Blocage', DEBLOCAGE: 'Déblocage', SUPPRESSION: 'Appareil supprimé', NETTOYAGE: 'Nettoyage automatique',
 }
-type Tab = 'devices' | 'accounts' | 'points' | 'notices' | 'messages' | 'logs' | 'crashes' | 'capacity' | 'settings' | 'me'
+type Tab = 'devices' | 'accounts' | 'points' | 'notices' | 'messages' | 'logs' | 'crashes' | 'capacity' | 'backup' | 'settings' | 'me'
 
 export default function Page() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined)
@@ -81,6 +82,7 @@ function Dashboard() {
     ['logs', 'Historique', role === 'SUPER'],
     ['crashes', 'Plantages', role === 'SUPER'],
     ['capacity', 'Capacité', role === 'SUPER'],
+    ['backup', 'Sauvegarde', role === 'SUPER'],
     ['settings', 'Réglages', role === 'SUPER'],
     ['me', 'Mon compte', true],
   ]
@@ -111,6 +113,7 @@ function Dashboard() {
       {data && tab === 'points' && <Points panel={data} />}
       {data && role === 'SUPER' && tab === 'crashes' && <Crashes busy={busy} act={act} />}
       {admin && tab === 'capacity' && <Capacity busy={busy} act={act} />}
+      {data && role === 'SUPER' && tab === 'backup' && <Backup busy={busy} act={act} />}
       {data && role === 'SUPER' && tab === 'notices' && <Notices devices={data.devices} busy={busy} act={act} />}
       {data && tab === 'me' && <MyAccount me={data.me} busy={busy} act={act} />}
 
