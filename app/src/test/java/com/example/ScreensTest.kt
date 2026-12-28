@@ -380,15 +380,20 @@ class ScreensTest {
         assertEquals("numéro inconnu : rien ne change", "Chaîne 37", viewModel.selectedChannel.value?.name)
         // 0 : la chaîne d'avant, aller et retour. Les chaînes traversées en zappant ne comptent pas.
         val trente = viewModel.visibleChannels.value.first { it.name == "Chaîne 30" }
-        waitFor { viewModel.visibleChannels.value.find { it.name == "Chaîne 37" }?.lastWatchedMillis ?: 0L > 0L }
+        // Le temps de Robolectric n'avance que sur demande : assez pour « s'arrêter » sur une chaîne.
+        fun regarder() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        regarder()
         rule.runOnUiThread { viewModel.selectChannel(trente, true) }
-        waitFor { viewModel.visibleChannels.value.find { it.id == trente.id }!!.lastWatchedMillis > 0L }
+        regarder()
         waitFor { viewModel.previousChannel.value?.name == "Chaîne 37" }
         rule.runOnUiThread { viewModel.typeChannelDigit(0); viewModel.openTypedChannel() }
         assertEquals("Chaîne 37", viewModel.selectedChannel.value?.name)
+        regarder()
         waitFor { viewModel.previousChannel.value?.name == "Chaîne 30" }
         // Zapper deux fois sans s'arrêter : on revient à la 37, pas à la 38.
         rule.runOnUiThread { viewModel.zapChannel(1); viewModel.zapChannel(1) }
+        waitFor { viewModel.previousChannel.value?.name == "Chaîne 37" }
+        regarder()
         waitFor { viewModel.previousChannel.value?.name == "Chaîne 37" }
         rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(0L, 0L) }
     }
