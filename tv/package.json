@@ -1,0 +1,12 @@
+{
+  "name": "orient-player-tv",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node outils/construire.mjs",
+    "test": "node --test",
+    "serveur": "node outils/serveur.mjs"
+  },
+  "dependencies": { "hls.js": "1.7.5", "mpegts.js": "1.8.2", "qrcode-generator": "2.0.4" },
+  "devDependencies": { "@webos-tools/cli": "3.2.6", "esbuild": "0.28.2", "typescript": "5.9.3" }
+}

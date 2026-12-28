@@ -3,6 +3,8 @@ name: Compiler l'APK
 on:
   push:
     branches: [main]
+    # Les versions Samsung, LG et VIDAA ne changent pas l'APK : pas de nouvelle version à proposer aux clients.
+    paths-ignore: ['tv/**', '.github/workflows/tv.yml']
   pull_request:
   workflow_dispatch:
 

@@ -1,0 +1,35 @@
+name: Versions Samsung, LG et VIDAA
+
+on:
+  push:
+    branches: [main]
+    paths: ['tv/**', '.github/workflows/tv.yml']
+  pull_request:
+    paths: ['tv/**', '.github/workflows/tv.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  tv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tv
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tv/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: node outils/livrer.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orient-player-tv
+          path: tv/dist/orient-player-tv
+          if-no-files-found: error
