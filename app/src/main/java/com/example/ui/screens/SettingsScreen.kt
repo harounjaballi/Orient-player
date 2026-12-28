@@ -69,6 +69,7 @@ import com.example.ui.theme.OrientTextSecondary
 import com.example.ui.theme.OrientThemeStyle
 import com.example.ui.theme.OrientTurquoise
 import com.example.ui.viewmodel.AppLanguage
+import com.example.ui.viewmodel.CatalogSection
 
 @Composable
 fun SettingsScreen(
@@ -88,7 +89,11 @@ fun SettingsScreen(
     onClearCache: () -> Unit,
     onResetApp: () -> Unit,
     update: UpdateState,
-    onCheckUpdate: () -> Unit
+    onCheckUpdate: () -> Unit,
+    startOnLastChannel: Boolean,
+    onToggleStartOnLast: (Boolean) -> Unit,
+    onOrganize: (CatalogSection) -> Unit,
+    onDiagnostic: () -> Unit
 ) {
     var currentPinInput by remember { mutableStateOf("") }
     var newPinInput by remember { mutableStateOf("") }
@@ -250,6 +255,35 @@ fun SettingsScreen(
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(tr("Forcer la synchronisation des Playlists & EPG"))
+                    }
+                }
+            }
+        }
+
+        // Bouquets et démarrage
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = OrientDeepNavy),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, OrientBorderBlue, RoundedCornerShape(16.dp)).testTag("settings_categories")
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(tr("Masquer et ranger les bouquets"), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(tr("Gardez seulement les bouquets utiles, dans l'ordre que vous voulez."), style = MaterialTheme.typography.bodySmall, color = OrientTextSecondary)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CatalogSection.entries.forEach { section ->
+                            PillButton(tr(section.label), null, primary = false, modifier = Modifier.testTag("organize_${section.name}")) { onOrganize(section) }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(tr("Démarrer sur la dernière chaîne"), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(tr("À l'ouverture, la dernière chaîne regardée s'affiche en plein écran."), style = MaterialTheme.typography.bodySmall, color = OrientTextSecondary)
+                        }
+                        Switch(checked = startOnLastChannel, onCheckedChange = onToggleStartOnLast, modifier = Modifier.testTag("settings_start_last"))
                     }
                 }
             }
@@ -435,6 +469,7 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text(tr("Version %1", BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium, color = Color.White)
                         PillButton(tr("Rechercher une mise à jour"), null, primary = false, modifier = Modifier.testTag("settings_update"), onClick = onCheckUpdate)
+                        PillButton(tr("Diagnostic"), null, primary = false, modifier = Modifier.testTag("settings_diagnostic"), onClick = onDiagnostic)
                         val result = when (update) {
                             UpdateState.Checking -> tr("Recherche…")
                             UpdateState.UpToDate -> tr("Vous avez la dernière version.")

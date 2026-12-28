@@ -104,6 +104,39 @@ object IptvProtocolService {
         return Triple(url.substringBefore("/get.php"), username, password)
     }
 
+    // --- DIAGNOSTIC ---
+
+    /** [millis] vaut -1 pour un fichier importé, sans serveur. [error] : raison de l'échec, déjà traduite. */
+    data class ServerCheck(val millis: Long, val connections: Int = 0, val maxConnections: Int = 0, val error: String? = null)
+
+    /** Interroge le serveur sans télécharger la playlist. */
+    suspend fun check(playlist: PlaylistConfigEntity): ServerCheck = withContext(Dispatchers.IO) {
+        if (!playlist.serverUrl.startsWith("http", ignoreCase = true)) return@withContext ServerCheck(-1)
+        val quick = httpClient.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
+        val url = when (playlist.protocol) {
+            "XTREAM" -> xtreamUrl(playlist, null)
+            "STALKER" -> baseUrl(playlist)
+            else -> playlist.serverUrl.trim()
+        }
+        try {
+            val start = System.nanoTime()
+            quick.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                val account = if (playlist.protocol == "XTREAM" && response.isSuccessful) JSONObject(response.body?.string() ?: "{}").optJSONObject("user_info") else null
+                val millis = (System.nanoTime() - start) / 1_000_000
+                when {
+                    !response.isSuccessful && playlist.protocol != "STALKER" -> ServerCheck(millis, error = tr("Le serveur a répondu avec l'erreur HTTP %1", response.code))
+                    playlist.protocol != "XTREAM" -> ServerCheck(millis)
+                    account == null || account.optString("auth", "1") == "0" -> ServerCheck(millis, error = tr("Identifiants Xtream refusés"))
+                    !account.optString("status", "Active").equals("Active", ignoreCase = true) -> ServerCheck(millis, error = tr("Compte Xtream non actif : %1", account.optString("status")))
+                    else -> ServerCheck(millis, account.optInt("active_cons"), account.optInt("max_connections"))
+                }
+            }
+        } catch (e: Exception) {
+            // Une réponse illisible citerait son contenu.
+            ServerCheck(0, error = if (e is org.json.JSONException) tr("Réponse du serveur illisible") else describeError(e))
+        }
+    }
+
     // --- M3U ---
 
     private fun fetchM3u(playlist: PlaylistConfigEntity): ParsedPlaylistData =

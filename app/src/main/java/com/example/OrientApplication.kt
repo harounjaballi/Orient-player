@@ -5,6 +5,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.core.CrashReports
 import com.example.core.OldDeviceCertificates
 import com.example.core.hasSmallMemory
 import okhttp3.OkHttpClient
@@ -12,6 +13,7 @@ import okhttp3.OkHttpClient
 class OrientApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
+        CrashReports(this).install()
         OldDeviceCertificates.install(this)
     }
 

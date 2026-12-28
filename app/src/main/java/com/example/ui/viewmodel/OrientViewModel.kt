@@ -29,6 +29,8 @@ import com.example.data.local.EpisodeEntity
 import com.example.data.local.LiveChannelEntity
 import com.example.data.local.OrientDatabase
 import com.example.data.local.PlaylistConfigEntity
+import com.example.core.CrashReports
+import com.example.core.Renewal
 import com.example.data.local.PlaylistProtocol
 import com.example.data.local.SeriesEntity
 import com.example.data.local.VodMovieEntity
@@ -65,6 +67,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Numéro de chaîne en train d'être composé. [name] : chaîne trouvée, ou null. */
+data class TypedChannel(val digits: String, val name: String?)
 
 enum class OrientNavTab(val titleFr: String) {
     HOME_HUB("Accueil"),
@@ -291,6 +296,23 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     private fun <T> Flow<List<T>>.ofActivePlaylist(playlistOf: (T) -> Long): Flow<List<T>> =
         combine(this, activePlaylistId) { list, id -> if (id == ALL_PLAYLISTS) list else list.filter { playlistOf(it) == id } }
 
+    private val categoryLayouts = CatalogSection.entries.associateWith { MutableStateFlow(CategoryLayout.parse(prefs.getString("categories_${it.name}", null))) }
+
+    fun categoryLayout(section: CatalogSection): StateFlow<CategoryLayout> = categoryLayouts.getValue(section)
+
+    fun setCategoryLayout(section: CatalogSection, layout: CategoryLayout) {
+        val current = categoryLayouts.getValue(section)
+        if (current.value == layout) return
+        current.value = layout
+        prefs.edit().putString("categories_${section.name}", layout.toJson()).apply()
+        // Le bouquet choisi vient peut-être d'être masqué.
+        when (section) {
+            CatalogSection.LIVE -> _selectedLiveCategory.value = "Toutes"
+            CatalogSection.MOVIES -> _selectedMovieCategory.value = "Tous"
+            CatalogSection.SERIES -> _selectedSeriesCategory.value = "Toutes"
+        }
+    }
+
     private val hideAdult: Flow<Boolean> = combine(_parentalEnabled, _isAdultUnlockedSession) { enabled, unlocked ->
         enabled && !unlocked
     }.distinctUntilChanged()
@@ -310,26 +332,37 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Chaînes affichables sans code parental (recherche, favoris, zapping, replay). */
-    val visibleChannels: StateFlow<List<LiveChannelEntity>> = combine(channels, hideAdult) { list, hide ->
+    val visibleChannels: StateFlow<List<LiveChannelEntity>> = combine(channels, hideAdult, categoryLayout(CatalogSection.LIVE)) { list, hide, layout ->
+        (if (hide) list.filterNot { it.isAdult } else list).withoutHidden(layout, { it.category }, { it.isFavorite })
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val everyMovie: StateFlow<List<VodMovieEntity>> = combine(repository.allMovies.ofActivePlaylist { it.playlistId }, hideAdult) { list, hide ->
         if (hide) list.filterNot { it.isAdult } else list
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val movies: StateFlow<List<VodMovieEntity>> = combine(repository.allMovies.ofActivePlaylist { it.playlistId }, hideAdult) { list, hide ->
+    private val everySeries: StateFlow<List<SeriesEntity>> = combine(repository.allSeries.ofActivePlaylist { it.playlistId }, hideAdult) { list, hide ->
         if (hide) list.filterNot { it.isAdult } else list
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val seriesList: StateFlow<List<SeriesEntity>> = combine(repository.allSeries.ofActivePlaylist { it.playlistId }, hideAdult) { list, hide ->
-        if (hide) list.filterNot { it.isAdult } else list
+    val movies: StateFlow<List<VodMovieEntity>> = combine(everyMovie, categoryLayout(CatalogSection.MOVIES)) { list, layout ->
+        list.withoutHidden(layout, { it.category }, { it.isFavorite })
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val liveCatalog: StateFlow<Catalog<LiveChannelEntity>> = channels
-        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, { it.lastWatchedMillis }) }.prepared()
+    val seriesList: StateFlow<List<SeriesEntity>> = combine(everySeries, categoryLayout(CatalogSection.SERIES)) { list, layout ->
+        list.withoutHidden(layout, { it.category }, { it.isFavorite })
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val movieCatalog: StateFlow<Catalog<VodMovieEntity>> = movies
-        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, { if (it.resumePositionMs > 0L) it.lastWatchedMillis.coerceAtLeast(1L) else it.lastWatchedMillis }) }.prepared()
+    val liveCatalog: StateFlow<Catalog<LiveChannelEntity>> = combine(channels, categoryLayout(CatalogSection.LIVE)) { list, layout ->
+        Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, layout) { it.lastWatchedMillis }
+    }.prepared()
 
-    val seriesCatalog: StateFlow<Catalog<SeriesEntity>> = seriesList
-        .map { list -> Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, { it.lastWatchedMillis }) }.prepared()
+    val movieCatalog: StateFlow<Catalog<VodMovieEntity>> = combine(everyMovie, categoryLayout(CatalogSection.MOVIES)) { list, layout ->
+        Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, layout) { if (it.resumePositionMs > 0L) it.lastWatchedMillis.coerceAtLeast(1L) else it.lastWatchedMillis }
+    }.prepared()
+
+    val seriesCatalog: StateFlow<Catalog<SeriesEntity>> = combine(everySeries, categoryLayout(CatalogSection.SERIES)) { list, layout ->
+        Catalog.of(list, { it.category }, { categoryOrder(it.playlistId, it.categoryRank) }, { it.isFavorite }, layout) { it.lastWatchedMillis }
+    }.prepared()
 
     /** Avec plusieurs playlists affichées ensemble, les bouquets de la première viennent d'abord. */
     private fun categoryOrder(playlistId: Long, rank: Int) = (playlistId shl 32) + rank
@@ -417,7 +450,14 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     suspend fun watchNotices() {
         while (true) {
             closedNotices.toList().forEach { if (repository.noticeRead(_deviceIdentity.value, it)) closedNotices -= it }
-            _notices.value = repository.loadNotices(_deviceIdentity.value).filter { it.id !in closedNotices }
+            val inbox = repository.loadInbox(_deviceIdentity.value)
+            _notices.value = inbox?.notices.orEmpty().filter { it.id !in closedNotices }
+            if (inbox != null) {
+                _whatsapp.value = inbox.whatsapp
+                prefs.edit().putString(KEY_WHATSAPP, inbox.whatsapp).apply()
+            }
+            _inboxAsked.value = true
+            crashReports.send { repository.sendCrash(_deviceIdentity.value, it) }
             delay(NOTICE_INTERVAL_MS)
         }
     }
@@ -431,6 +471,95 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     @VisibleForTesting
     fun showNotices(list: List<AdminNotice>) {
         _notices.value = list
+    }
+
+    // --- FIN D'ABONNEMENT ---
+    private val crashReports = CrashReports(context)
+
+    /** Numéro donné par le panel, gardé pour les moments sans Internet. */
+    private val _whatsapp = MutableStateFlow(prefs.getString(KEY_WHATSAPP, null).orEmpty())
+    val whatsapp: StateFlow<String> = _whatsapp.asStateFlow()
+
+    /** Le rappel attend cette première réponse, sinon il s'ouvrirait sans le numéro. */
+    private val _inboxAsked = MutableStateFlow(false)
+    private val _renewalClosed = MutableStateFlow(prefs.getString(KEY_RENEWAL_CLOSED, null))
+
+    val renewal: StateFlow<Renewal?> = combine(device, clock, _inboxAsked, _renewalClosed) { current, now, asked, closed ->
+        if (!asked || statusOf(current, now) != DeviceStatus.ACTIVE.name) null else Renewal.of(current, now)?.takeIf { it.key != closed }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun closeRenewal(renewal: Renewal) {
+        _renewalClosed.value = renewal.key
+        prefs.edit().putString(KEY_RENEWAL_CLOSED, renewal.key).apply()
+    }
+
+    // --- NUMÉRO DE CHAÎNE ---
+    private val _typedChannel = MutableStateFlow<TypedChannel?>(null)
+    val typedChannel: StateFlow<TypedChannel?> = _typedChannel.asStateFlow()
+    private var typingJob: Job? = null
+
+    /** Faux quand l'écran affiché n'est pas celui des chaînes : la touche garde alors son rôle habituel. */
+    fun typeChannelDigit(digit: Int): Boolean {
+        val playing = _fullscreenPlayback.value
+        val onChannels = if (playing != null) playing.channelId != null else _currentTab.value == OrientNavTab.LIVE_TV
+        if (!onChannels) return false
+        val digits = (_typedChannel.value?.digits.orEmpty() + digit).trimStart('0').take(MAX_CHANNEL_DIGITS)
+        if (digits.isEmpty()) return true
+        _typedChannel.value = TypedChannel(digits, channelNumbered(digits)?.name)
+        typingJob?.cancel()
+        typingJob = viewModelScope.launch {
+            delay(CHANNEL_TYPING_MS)
+            openTypedChannel()
+        }
+        return true
+    }
+
+    private fun channelNumbered(digits: String) = digits.toInt().let { number -> visibleChannels.value.find { it.channelNumber == number } }
+
+    fun openTypedChannel() {
+        val typed = _typedChannel.value ?: return
+        cancelTypedChannel()
+        val channel = channelNumbered(typed.digits) ?: return
+        // La liste doit contenir cette chaîne quand on quitte le plein écran.
+        if (_selectedLiveCategory.value != channel.category) _selectedLiveCategory.value = "Toutes"
+        if (_sectionSearch.value?.first == OrientNavTab.LIVE_TV) _sectionSearch.value = null
+        selectChannel(channel, openFullscreen = true)
+    }
+
+    fun cancelTypedChannel() {
+        typingJob?.cancel()
+        _typedChannel.value = null
+    }
+
+    // --- DERNIÈRE CHAÎNE AU DÉMARRAGE ---
+    private val _startOnLastChannel = MutableStateFlow(prefs.getBoolean(KEY_START_LAST, false))
+    val startOnLastChannel: StateFlow<Boolean> = _startOnLastChannel.asStateFlow()
+
+    fun setStartOnLastChannel(enabled: Boolean) {
+        _startOnLastChannel.value = enabled
+        prefs.edit().putBoolean(KEY_START_LAST, enabled).apply()
+    }
+
+    /** Au lancement seulement. Si la chaîne a fait planter l'app la dernière fois, on reste sur l'accueil. */
+    fun openLastChannel() {
+        if (!_startOnLastChannel.value) return
+        val failedLastTime = prefs.getBoolean(KEY_STARTING, false)
+        prefs.edit().remove(KEY_STARTING).apply()
+        if (failedLastTime) return
+        viewModelScope.launch {
+            showActivation.first { it == false }
+            isContentReady.first { it }
+            val list = withTimeoutOrNull(MAX_READ_WAIT_MS) { visibleChannels.first { it.isNotEmpty() } } ?: return@launch
+            val last = list.maxByOrNull { it.lastWatchedMillis }?.takeIf { it.lastWatchedMillis > 0L } ?: return@launch
+            // L'utilisateur a déjà choisi autre chose.
+            if (_fullscreenPlayback.value != null || _currentTab.value != OrientNavTab.HOME_HUB) return@launch
+            // Écrit tout de suite : un plantage ne laisse pas le temps d'une écriture différée.
+            prefs.edit().putBoolean(KEY_STARTING, true).commit()
+            selectTab(OrientNavTab.LIVE_TV)
+            selectChannel(last, openFullscreen = true)
+            delay(START_PROOF_MS)
+            prefs.edit().remove(KEY_STARTING).apply()
+        }
     }
 
     // --- ORIENT REMOTE ---
@@ -1088,6 +1217,13 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         const val ALL_PLAYLISTS = 0L
         private const val KEY_ACTIVE_PLAYLIST = "active_playlist"
         private const val KEY_ACTIVATION_SEEN = "activation_seen"
+        private const val KEY_WHATSAPP = "renewal_whatsapp"
+        private const val KEY_RENEWAL_CLOSED = "renewal_closed"
+        private const val KEY_START_LAST = "start_on_last_channel"
+        private const val KEY_STARTING = "starting_on_channel"
+        private const val START_PROOF_MS = 10_000L
+        private const val CHANNEL_TYPING_MS = 1_800L
+        private const val MAX_CHANNEL_DIGITS = 5
         private const val MOST_WATCHED_COUNT = 16
         private const val UPDATE_RETRY_MS = 60_000L
         private const val UPDATE_INTERVAL_MS = 6 * 60 * 60_000L

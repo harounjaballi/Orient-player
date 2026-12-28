@@ -29,7 +29,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) resumeIfAsked(intent)
+        if (savedInstanceState == null) {
+            if (intent.getBooleanExtra(ResumeNotification.EXTRA_RESUME, false)) model.resumeLast() else model.openLastChannel()
+        }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { model.watchNotices() } }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { model.watchUpdates() } }
         setContent {

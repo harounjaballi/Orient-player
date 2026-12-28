@@ -62,6 +62,7 @@ const ERRORS: Record<string, string> = {
   email_exists: 'Un compte existe déjà avec cet e-mail.',
   invalid_email: 'Cet e-mail n’est pas valide.',
   weak_password: 'Choisissez un mot de passe plus sûr, de 8 caractères au moins.',
+  invalid_whatsapp: 'Écrivez le numéro avec l’indicatif du pays, par exemple +216 20 123 456.',
   invalid_notice: 'Écrivez un titre et un message.',
   forbidden: 'Votre compte ne permet pas cette action.',
 }
