@@ -94,7 +94,7 @@ class CrashReports(private val context: Context) {
         private val ip = Regex("""\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b""")
         private val host = Regex("""(?<![\w.$])[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:/\S*)?""")
         private val path = Regex("""/(?:live|movie|series|storage)/\S+""")
-        private val codeNames = listOf("java.", "javax.", "kotlin.", "kotlinx.", "android.", "androidx.", "com.android.", "com.example.", "org.videolan.", "org.json.", "okhttp3.", "okio.", "coil.", "dalvik.", "libcore.", "sun.")
+        private val codeNames = listOf("java.", "javax.", "kotlin.", "kotlinx.", "android.", "androidx.", "com.android.", "com.example.", "com.aistudio.", "org.videolan.", "org.json.", "okhttp3.", "okio.", "coil.", "dalvik.", "libcore.", "sun.")
 
         /** Retire toute adresse de serveur, avec les identifiants qu'elle contient, et limite la longueur. */
         internal fun clean(trace: String): String {
