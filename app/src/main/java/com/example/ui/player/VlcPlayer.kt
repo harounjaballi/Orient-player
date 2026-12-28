@@ -63,7 +63,10 @@ internal class VlcPlayer(context: Context, private val isLive: () -> Boolean) : 
     private var lengthMs = 0L
     private var volumeLevel = 1f
     private var tracks = Tracks.EMPTY
-    private var selection: TrackSelectionParameters = TrackSelectionParameters.DEFAULT_WITHOUT_CONTEXT
+    private var selection: TrackSelectionParameters = TrackPreferences.addTo(TrackSelectionParameters.DEFAULT_WITHOUT_CONTEXT)
+
+    /** Langue préférée déjà appliquée à cette vidéo : on ne revient pas sur un choix fait ensuite. */
+    @Volatile private var preferredAudioSet = false
     private var layout: VLCVideoLayout? = null
     private var attached = false
     private var released = false
@@ -131,9 +134,14 @@ internal class VlcPlayer(context: Context, private val isLive: () -> Boolean) : 
     private fun readTracks() = onWorker {
         val audio = player.audioTracks.orEmpty().filter { it.id >= 0 }
         val text = player.spuTracks.orEmpty().filter { it.id >= 0 }
+        val wanted = TrackPreferences.audio?.takeIf { !preferredAudioSet && selection.chosenTrack(C.TRACK_TYPE_AUDIO) == null }
+        audio.find { track -> wanted?.isIn(track.name) == true }?.let { track ->
+            preferredAudioSet = true
+            if (player.audioTrack != track.id) player.audioTrack = track.id
+        }
         val playingAudio = player.audioTrack
-        // Sous-titres désactivés tant que l'utilisateur n'en choisit pas, comme avec ExoPlayer.
-        val chosenText = selection.chosenTrack(C.TRACK_TYPE_TEXT) ?: -1
+        // Sans choix ni langue préférée, pas de sous-titres, comme avec ExoPlayer.
+        val chosenText = selection.chosenTrack(C.TRACK_TYPE_TEXT) ?: text.find { TrackPreferences.subtitles?.isIn(it.name) == true }?.id ?: -1
         if (text.isNotEmpty() && player.spuTrack != chosenText) player.spuTrack = chosenText
         val groups = audio.map { it.toGroup(MimeTypes.AUDIO_UNKNOWN, it.id == playingAudio) } +
             text.map { it.toGroup(MimeTypes.TEXT_UNKNOWN, it.id == chosenText) }
@@ -191,11 +199,14 @@ internal class VlcPlayer(context: Context, private val isLive: () -> Boolean) : 
         status = Player.STATE_BUFFERING
         error = null
         tracks = Tracks.EMPTY
+        preferredAudioSet = false
+        val subtitleScale = (TrackPreferences.subtitleSize.scale * 100).toInt()
         onWorker {
             player.stop()
             val media = Media(vlc, uri)
             media.setHWDecoderEnabled(true, false)
             media.addOption(":network-caching=1500")
+            if (subtitleScale != 100) media.addOption(":sub-text-scale=$subtitleScale")
             if (startSeconds > 0) media.addOption(":start-time=$startSeconds")
             if (paused) media.addOption(":start-paused")
             player.media = media
@@ -209,7 +220,7 @@ internal class VlcPlayer(context: Context, private val isLive: () -> Boolean) : 
         positionMs = startPositionMs.coerceAtLeast(0L)
         lengthMs = 0L
         tracks = Tracks.EMPTY
-        selection = TrackSelectionParameters.DEFAULT_WITHOUT_CONTEXT
+        selection = TrackPreferences.addTo(TrackSelectionParameters.DEFAULT_WITHOUT_CONTEXT)
         if (status != Player.STATE_IDLE) open()
         return Futures.immediateVoidFuture()
     }

@@ -35,6 +35,23 @@ private val PLACEHOLDER = Regex("%[1-9]")
 
 /** Français vers (anglais, arabe). */
 internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
+    "La lecture s'arrête dans moins d'une minute" to ("Playback stops in less than a minute" to "يتوقف العرض خلال أقل من دقيقة"),
+    "Appuyez sur OK pour continuer à regarder" to ("Press OK to keep watching" to "اضغط OK لمتابعة المشاهدة"),
+    "Touchez ici pour continuer à regarder" to ("Tap here to keep watching" to "المس هنا لمتابعة المشاهدة"),
+    "Arrêter la lecture dans" to ("Stop playback in" to "إيقاف العرض بعد"),
+    "Jamais" to ("Never" to "أبدا"),
+    "%1 minutes" to ("%1 minutes" to "%1 دقيقة"),
+    "Revenir à la chaîne d'avant" to ("Back to the last channel" to "العودة إلى القناة السابقة"),
+    "Minuterie de sommeil" to ("Sleep timer" to "مؤقت النوم"),
+    "Scannez ce code pour renouveler par WhatsApp :" to ("Scan this code to renew by WhatsApp:" to "امسح هذا الرمز للتجديد عبر واتساب:"),
+    "Langue du son préférée" to ("Preferred audio language" to "لغة الصوت المفضلة"),
+    "Sous-titres préférés" to ("Preferred subtitles" to "الترجمة المفضلة"),
+    "Taille des sous-titres" to ("Subtitle size" to "حجم الترجمة"),
+    "Petite" to ("Small" to "صغير"),
+    "Normale" to ("Normal" to "عادي"),
+    "Grande" to ("Large" to "كبير"),
+    "Très grande" to ("Very large" to "كبير جدا"),
+    "Appliqué quand la vidéo propose cette langue. Vous pouvez toujours changer pendant la lecture." to ("Applied when the video offers this language. You can still change it while watching." to "يطبق عندما يوفر الفيديو هذه اللغة. يمكنك دائما تغييرها أثناء المشاهدة."),
     "Guide TV" to ("TV guide" to "دليل البرامج"),
     "Regarder la chaîne" to ("Watch the channel" to "مشاهدة القناة"),
     "Plus tôt" to ("Earlier" to "قبل ذلك"),

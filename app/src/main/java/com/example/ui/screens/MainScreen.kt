@@ -94,6 +94,8 @@ import com.example.core.UpdateState
 import com.example.ui.viewmodel.CatalogSection
 import com.example.data.local.DeviceStatus
 import com.example.ui.player.OrientFullscreenVideoPlayer
+import com.example.ui.player.SleepTimer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.OrientBorderBlue
 import com.example.ui.theme.OrientCardNavy
@@ -122,12 +124,19 @@ fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
     val showActivation by viewModel.showActivation.collectAsStateWithLifecycle()
     val isContentReady by viewModel.isContentReady.collectAsStateWithLifecycle()
     Box(
-        modifier = Modifier.fillMaxSize().channelNumberKeys(
+        modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            // Dernière minute de la minuterie : OK garde la lecture, sans rien ouvrir d'autre.
+            val isOk = event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER
+            val wasEnding = SleepTimer.isEnding
+            if (wasEnding && isOk && event.nativeKeyEvent.action == KeyEvent.ACTION_UP) SleepTimer.set(null)
+            wasEnding && isOk
+        }.channelNumberKeys(
             isTyping = typedChannel != null, onDigit = { viewModel.typeChannelDigit(it) },
-            onConfirm = { viewModel.openTypedChannel() }, onCancel = { viewModel.cancelTypedChannel() }, onGuide = { viewModel.openGuide() }
+            onConfirm = { viewModel.openTypedChannel() }, onCancel = { viewModel.cancelTypedChannel() }, onGuide = { viewModel.openGuide() }, onPreviousChannel = { viewModel.openPreviousChannel() }
         )
     ) {
         MainContent(viewModel, remote)
+        SleepTimer.Host(isPlaying = playback != null, modifier = Modifier.align(Alignment.BottomCenter)) { viewModel.selectTab(OrientNavTab.HOME_HUB) }
         typedChannel?.let { TypedChannelCard(it, Modifier.align(Alignment.TopEnd)) }
         // Jamais pendant une vidéo.
         if (playback == null) UpdateDialog(
@@ -146,6 +155,7 @@ fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
 @Composable
 private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
     val identity by viewModel.deviceIdentity.collectAsStateWithLifecycle()
+    val previousChannel by viewModel.previousChannel.collectAsStateWithLifecycle()
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val selectedHomeCardIndex by viewModel.selectedHomeCardIndex.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -214,6 +224,7 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
         if (currentTab == OrientNavTab.RADIOS || currentTab == OrientNavTab.SEARCH) viewModel.loadRadios()
     }
 
+    val whatsapp by viewModel.whatsapp.collectAsStateWithLifecycle()
     AskForReminders(shouldAsk = fullscreenPlayback == null && continueItems.isNotEmpty())
 
     if (showActivation != false) {
@@ -224,6 +235,7 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
             device = currentDeviceRecord,
             status = deviceStatus,
             serverStatus = serverStatus,
+            whatsapp = whatsapp,
             isChecking = isCheckingActivation,
             onRefresh = { viewModel.refreshActivation() },
             onExit = { activity?.finishAndRemoveTask() }
@@ -247,6 +259,7 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
             item = fullscreenPlayback!!,
             onClose = { posMs, durMs -> viewModel.savePlaybackProgressAndClose(posMs, durMs) },
             onZapChannel = { delta -> viewModel.zapChannel(delta) },
+            onPreviousChannel = if (previousChannel == null) null else ({ viewModel.openPreviousChannel() }),
             onSaveProgress = { posMs, durMs -> fullscreenPlayback?.let { viewModel.savePlaybackProgress(it, posMs, durMs) } },
             onNextEpisode = { durMs -> viewModel.triggerNextEpisodeIfAvailable(durMs) },
             channelMenu = { close ->

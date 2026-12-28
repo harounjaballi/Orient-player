@@ -63,6 +63,9 @@ import com.example.ui.player.PlayerEngine
 import com.example.ui.player.PlayerEngines
 import com.example.ui.player.IntroMode
 import com.example.ui.player.SeriesPlayback
+import com.example.ui.player.SubtitleSize
+import com.example.ui.player.TrackLanguage
+import com.example.ui.player.TrackPreferences
 import com.example.ui.theme.OrientElectricBlue
 import com.example.ui.theme.OrientSurfaceNavy
 import com.example.ui.theme.OrientTextSecondary
@@ -285,6 +288,24 @@ fun SettingsScreen(
                         }
                         Switch(checked = startOnLastChannel, onCheckedChange = onToggleStartOnLast, modifier = Modifier.testTag("settings_start_last"))
                     }
+                }
+            }
+        }
+
+        // Langues du son et des sous-titres
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = OrientDeepNavy),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().border(1.dp, OrientBorderBlue, RoundedCornerShape(16.dp)).testTag("settings_tracks")
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    ChoiceRow(tr("Langue du son préférée"), listOf(null) + TrackLanguage.entries, TrackPreferences.audio, { it?.label ?: tr("Automatique") }) { TrackPreferences.chooseAudio(it) }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    ChoiceRow(tr("Sous-titres préférés"), listOf(null) + TrackLanguage.entries, TrackPreferences.subtitles, { it?.label ?: tr("Désactivés") }) { TrackPreferences.chooseSubtitles(it) }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    ChoiceRow(tr("Taille des sous-titres"), SubtitleSize.entries, TrackPreferences.subtitleSize, { tr(it.label) }) { TrackPreferences.chooseSubtitleSize(it) }
+                    Text(tr("Appliqué quand la vidéo propose cette langue. Vous pouvez toujours changer pendant la lecture."), style = MaterialTheme.typography.bodySmall, color = OrientTextSecondary)
                 }
             }
         }
@@ -548,4 +569,23 @@ private fun PinField(value: String, label: String, onChange: (String) -> Unit) =
         visualTransformation = PasswordVisualTransformation(),
         modifier = field.width(170.dp)
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ChoiceRow(title: String, choices: List<T>, selected: T, label: @Composable (T) -> String, onChoose: (T) -> Unit) {
+    Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        choices.forEach { choice ->
+            FilterChip(
+                selected = choice == selected,
+                onClick = { onChoose(choice) },
+                label = { Text(label(choice)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = OrientElectricBlue, selectedLabelColor = Color.White,
+                    containerColor = OrientSurfaceNavy, labelColor = OrientTextSecondary
+                )
+            )
+        }
+    }
 }

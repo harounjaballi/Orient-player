@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import com.example.ui.player.PlayerEngine
 import com.example.ui.player.PlayerEngines
 import com.example.ui.player.SeriesPlayback
+import com.example.ui.player.TrackPreferences
 import com.example.core.ResumeNotification
 import com.example.core.AppUpdater
 import com.example.core.UpdateState
@@ -503,21 +504,20 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Faux quand l'écran affiché n'est pas celui des chaînes : la touche garde alors son rôle habituel. */
     fun typeChannelDigit(digit: Int): Boolean {
-        val playing = _fullscreenPlayback.value
-        val onChannels = if (playing != null) playing.channelId != null else _currentTab.value in setOf(OrientNavTab.LIVE_TV, OrientNavTab.GUIDE)
-        if (!onChannels) return false
-        val digits = (_typedChannel.value?.digits.orEmpty() + digit).trimStart('0').take(MAX_CHANNEL_DIGITS)
-        if (digits.isEmpty()) return true
+        if (!isOnChannels()) return false
+        val digits = (_typedChannel.value?.digits.orEmpty() + digit).take(MAX_CHANNEL_DIGITS)
         _typedChannel.value = TypedChannel(digits, channelNumbered(digits)?.name)
         typingJob?.cancel()
         typingJob = viewModelScope.launch {
-            delay(CHANNEL_TYPING_MS)
+            // 0 seul : la chaîne d'avant, sans attendre d'autres chiffres trop longtemps.
+            delay(if (digits == "0") ZERO_TYPING_MS else CHANNEL_TYPING_MS)
             openTypedChannel()
         }
         return true
     }
 
-    private fun channelNumbered(digits: String) = digits.toInt().let { number -> visibleChannels.value.find { it.channelNumber == number } }
+    private fun channelNumbered(digits: String) =
+        if (digits == "0") previousChannel.value else digits.toInt().let { number -> visibleChannels.value.find { it.channelNumber == number } }
 
     fun openTypedChannel() {
         val typed = _typedChannel.value ?: return
@@ -714,6 +714,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     init {
         AppText.language = _language.value.code
         SeriesPlayback.load(context)
+        TrackPreferences.load(context)
         PlayerEngines.choice = PlayerEngine.entries.find { it.name == prefs.getString("player_engine", null) } ?: PlayerEngine.AUTO
         OrientColors.palette = _themeStyle.value.palette
         val firstImport = MutableStateFlow(false)
@@ -905,9 +906,31 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         settledJob?.cancel()
         settledJob = viewModelScope.launch {
             delay(CHANNEL_SETTLE_MS)
+            if (_watched.value.first != channel.id) _watched.value = channel.id to _watched.value.first
             repository.markChannelWatched(channel.id)
             repository.loadEpg(channel)
         }
+    }
+
+    /** Chaîne où l'on s'est arrêté, et celle d'avant. Les chaînes traversées en zappant ne comptent pas. */
+    private val _watched = MutableStateFlow<Pair<Long?, Long?>>(null to null)
+
+    /** Celle que « chaîne d'avant » ouvrirait maintenant. */
+    val previousChannel: StateFlow<LiveChannelEntity?> = combine(_watched, _selectedChannel, visibleChannels) { (last, before), selected, list ->
+        val id = if (last != null && last != selected?.id) last else before
+        list.find { it.id == id }?.takeIf { it.id != selected?.id }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Faux quand il n'y a pas de chaîne d'avant, ou quand on ne regarde pas la télé. */
+    fun openPreviousChannel(): Boolean {
+        if (!isOnChannels()) return false
+        selectChannel(previousChannel.value ?: return false, openFullscreen = true)
+        return true
+    }
+
+    private fun isOnChannels(): Boolean {
+        val playing = _fullscreenPlayback.value
+        return if (playing != null) playing.channelId != null else _currentTab.value in setOf(OrientNavTab.LIVE_TV, OrientNavTab.GUIDE)
     }
 
     fun zapChannel(delta: Int) {
@@ -1244,6 +1267,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
         private const val KEY_STARTING = "starting_on_channel"
         private const val START_PROOF_MS = 10_000L
         private const val CHANNEL_TYPING_MS = 1_800L
+        private const val ZERO_TYPING_MS = 900L
         private const val MAX_CHANNEL_DIGITS = 5
         private const val MOST_WATCHED_COUNT = 16
         private const val UPDATE_RETRY_MS = 60_000L

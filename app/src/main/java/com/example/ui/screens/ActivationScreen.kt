@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.usesRemote
+import com.example.core.Renewal
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
+import android.content.Intent
 import com.example.ui.theme.SoftText
 import com.example.core.i18n.tr
 import androidx.compose.foundation.Image
@@ -65,9 +70,11 @@ fun ActivationScreen(
     status: String,
     serverStatus: String,
     isChecking: Boolean,
+    whatsapp: String = "",
     onRefresh: () -> Unit,
     onExit: () -> Unit
 ) {
+    val context = LocalContext.current
     val refreshFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         // Sur un appareil lent, le bouton peut ne pas être encore posé.
@@ -80,6 +87,9 @@ fun ActivationScreen(
     val qrCode = remember(identity) {
         QrCodeGenerator.generateActivationQrBitmap(identity.virtualMac, identity.activationCode, identity.deviceKey, 420).asImageBitmap()
     }
+    // Abonnement ou essai terminé : le QR code mène au revendeur, pas à l'ajout d'une playlist.
+    val renewLink = if (whatsapp.isNotEmpty() && status == DeviceStatus.EXPIRED.name) Renewal.whatsappLink(whatsapp, identity.virtualMac) else null
+    val renewQr = remember(renewLink) { renewLink?.let { QrCodeGenerator.bitmap(it).asImageBitmap() } }
     val isTrial = device?.subscriptionPlan == SubscriptionPlan.TRIAL.name
     val isActive = status == DeviceStatus.ACTIVE.name
     val expiresAt = device?.expirationDateMillis ?: 0L
@@ -164,10 +174,10 @@ fun ActivationScreen(
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color.White)
                             .padding(6.dp)
-                    ) { Image(qrCode, contentDescription = tr("QR code pour ajouter une playlist"), modifier = Modifier.size(if (compact) 116.dp else 196.dp)) }
-                    Text(tr("Ajoutez votre playlist en scannant ce code ou sur :"), color = SoftText, fontSize = if (compact) 11.sp else 15.sp, lineHeight = if (compact) 15.sp else 20.sp, textAlign = TextAlign.Center)
+                    ) { Image(renewQr ?: qrCode, contentDescription = if (renewQr == null) tr("QR code pour ajouter une playlist") else tr("QR code WhatsApp"), modifier = Modifier.size(if (compact) 116.dp else 196.dp)) }
+                    Text(if (renewLink != null) tr("Scannez ce code pour renouveler par WhatsApp :") else tr("Ajoutez votre playlist en scannant ce code ou sur :"), color = SoftText, fontSize = if (compact) 11.sp else 15.sp, lineHeight = if (compact) 15.sp else 20.sp, textAlign = TextAlign.Center)
                     Text(
-                        BuildConfig.CLIENT_SITE_URL.removePrefix("https://"),
+                        if (renewLink != null) "\u200E+$whatsapp" else BuildConfig.CLIENT_SITE_URL.removePrefix("https://"),
                         color = OrientGold, fontSize = if (compact) 11.sp else 15.sp, lineHeight = if (compact) 15.sp else 20.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center
                     )
                 }
@@ -178,6 +188,9 @@ fun ActivationScreen(
                     if (isChecking) tr("Vérification…") else "Refresh", Icons.Default.Refresh, primary = true,
                     modifier = Modifier.width(210.dp).focusRequester(refreshFocus).testTag("activation_refresh"), onClick = onRefresh
                 )
+                if (renewLink != null && !usesRemote()) PillButton(tr("Ouvrir WhatsApp"), null, primary = false, modifier = Modifier.testTag("activation_whatsapp")) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(renewLink))) }
+                }
                 PillButton("Exit", Icons.AutoMirrored.Filled.ExitToApp, primary = false, modifier = Modifier.width(210.dp).testTag("activation_exit"), onClick = onExit)
             }
         }
