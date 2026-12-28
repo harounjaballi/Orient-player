@@ -48,7 +48,7 @@ import com.example.ui.theme.OrientGradients
 import com.example.ui.theme.OrientTextSecondary
 import java.util.Locale
 
-private enum class Health { WAITING, GOOD, WEAK, BAD }
+private enum class Health { WAITING, INFO, GOOD, WEAK, BAD }
 private data class Reading(val text: String, val health: Health)
 
 /** Internet, serveurs et version, pour trouver d'où vient un problème. Les mesures se suivent : ensemble, elles se fausseraient. */
@@ -94,7 +94,7 @@ internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<Playlist
         readings["version"] = when (hasNewerVersion()) {
             true -> Reading(tr("%1, une nouvelle version existe", BuildConfig.VERSION_NAME), Health.WEAK)
             false -> Reading(tr("%1, la dernière", BuildConfig.VERSION_NAME), Health.GOOD)
-            null -> Reading(BuildConfig.VERSION_NAME, Health.GOOD)
+            null -> Reading(BuildConfig.VERSION_NAME, Health.INFO)
         }
         val orient = SupabaseService.responseMillis(identity)
         readings["orient"] = if (orient == null) Reading(tr("Pas de réponse"), Health.BAD) else Reading("$orient ms", if (orient < 1_500) Health.GOOD else Health.WEAK)
@@ -111,8 +111,8 @@ internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<Playlist
                     tested.forEach { Line(tr("Serveur de %1", it.name), readings["playlist${it.id}"]) }
                     Line(tr("Serveur Orient Player"), readings["orient"])
                     Line(tr("Version de l'application"), readings["version"])
-                    Line(tr("Appareil"), Reading("${identity.deviceModel}, Android ${Build.VERSION.RELEASE}", Health.GOOD))
-                    Line("MAC", Reading(identity.virtualMac, Health.GOOD))
+                    Line(tr("Appareil"), Reading("${identity.deviceModel}, Android ${Build.VERSION.RELEASE}", Health.INFO))
+                    Line("MAC", Reading(identity.virtualMac, Health.INFO))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton(tr("Fermer"), null, primary = true, modifier = Modifier.focusRequester(closeFocus).testTag("diagnostic_close"), onClick = onDismiss)
@@ -133,6 +133,7 @@ private fun Line(label: String, reading: Reading?) {
             reading?.text ?: tr("Mesure en cours…"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.6f),
             color = when (reading?.health) {
                 null, Health.WAITING -> OrientTextSecondary
+                Health.INFO -> Color.White
                 Health.GOOD -> OrientEmerald
                 Health.WEAK -> OrientGold
                 Health.BAD -> OrientCoralRed

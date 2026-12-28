@@ -118,6 +118,8 @@ fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
     val whatsapp by viewModel.whatsapp.collectAsStateWithLifecycle()
     val identity by viewModel.deviceIdentity.collectAsStateWithLifecycle()
     val typedChannel by viewModel.typedChannel.collectAsStateWithLifecycle()
+    val showActivation by viewModel.showActivation.collectAsStateWithLifecycle()
+    val isContentReady by viewModel.isContentReady.collectAsStateWithLifecycle()
     Box(
         modifier = Modifier.fillMaxSize().channelNumberKeys(
             isTyping = typedChannel != null, onDigit = { viewModel.typeChannelDigit(it) },
@@ -133,7 +135,7 @@ fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
         )
         // Une seule fenêtre à la fois : la mise à jour et les messages passent avant.
         val updateIsSilent = update is UpdateState.None || update is UpdateState.Checking || update is UpdateState.UpToDate || update is UpdateState.CheckFailed
-        if (playback == null && notices.isEmpty() && updateIsSilent) renewal?.let { due ->
+        if (playback == null && showActivation == false && isContentReady && notices.isEmpty() && updateIsSilent) renewal?.let { due ->
             RenewalDialog(due, whatsapp, identity.virtualMac, onDismiss = { viewModel.closeRenewal(due) })
         }
         AdminNoticeHost(notices, isPlaying = playback != null, onClose = { viewModel.closeNotice(it) })

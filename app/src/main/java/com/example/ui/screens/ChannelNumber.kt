@@ -33,10 +33,12 @@ internal fun digitOf(keyCode: Int): Int? = when (keyCode) {
 /** Les chiffres composent un numéro ; OK l'ouvre tout de suite et Retour l'annule. Un champ de texte garde ses chiffres pour lui. */
 internal fun Modifier.channelNumberKeys(isTyping: Boolean, onDigit: (Int) -> Boolean, onConfirm: () -> Unit, onCancel: () -> Unit) = this
     .onPreviewKeyEvent { event ->
-        if (!isTyping || event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+        if (!isTyping) return@onPreviewKeyEvent false
+        val released = event.nativeKeyEvent.action == KeyEvent.ACTION_UP
         when (event.nativeKeyEvent.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> onConfirm()
-            KeyEvent.KEYCODE_BACK -> onCancel()
+            // Au relâchement : sinon la chaîne sélectionnée dans la liste recevrait la fin de l'appui et s'ouvrirait à la place.
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (released) onConfirm()
+            KeyEvent.KEYCODE_BACK -> if (!released) onCancel()
             else -> return@onPreviewKeyEvent false
         }
         true
