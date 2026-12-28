@@ -107,7 +107,8 @@ fun GuideScreen(
     var position by remember(selectedCategory) {
         mutableStateOf(GuideCursor(channels.indexOfFirst { it.id == selectedChannel?.id }.coerceAtLeast(0), now, first))
     }
-    val cursor = position.notBefore(first).let { it.copy(row = it.row.coerceIn(0, (channels.size - 1).coerceAtLeast(0))) }
+    fun cursorNow() = position.notBefore(first).let { it.copy(row = it.row.coerceIn(0, (channels.size - 1).coerceAtLeast(0))) }
+    val cursor = cursorNow()
     val channel = channels.getOrNull(cursor.row)
     fun programsOf(channel: LiveChannelEntity?) = if (channel == null || isLocked(channel)) emptyList() else programs[channel.id].orEmpty()
 
@@ -143,7 +144,7 @@ fun GuideScreen(
                 } else {
                     ProgramDetails(channel, cursor.cell(programsOf(channel)), isLocked(channel), isLoaded = channel.id in programs, now)
                     GuideGrid(
-                        channels, cursor, listState, now, ::programsOf, isLocked, isLoaded = { it.id in programs }, first,
+                        channels, cursor, ::cursorNow, listState, now, ::programsOf, isLocked, isLoaded = { it.id in programs }, first,
                         onMove = { position = it }, onOpen = ::open, onShowRows = onShowRows, modifier = Modifier.weight(1f)
                     )
                 }
@@ -196,7 +197,10 @@ private fun ProgramDetails(channel: LiveChannelEntity, cell: GuideCell, locked: 
  */
 @Composable
 private fun GuideGrid(
-    channels: List<LiveChannelEntity>, cursor: GuideCursor, listState: LazyListState, now: Long,
+    channels: List<LiveChannelEntity>, cursor: GuideCursor,
+    /** Position au moment de l'appui : sur une box lente, plusieurs touches arrivent entre deux images. */
+    cursorNow: () -> GuideCursor,
+    listState: LazyListState, now: Long,
     programsOf: (LiveChannelEntity) -> List<EpgProgramEntity>, isLocked: (LiveChannelEntity) -> Boolean, isLoaded: (LiveChannelEntity) -> Boolean,
     first: Long, onMove: (GuideCursor) -> Unit, onOpen: (LiveChannelEntity) -> Unit, onShowRows: (List<LiveChannelEntity>) -> Unit, modifier: Modifier
 ) {
@@ -229,9 +233,21 @@ private fun GuideGrid(
         }
     }
 
-    val channel = channels[cursor.row]
-    val current by rememberUpdatedState(cursor)
-    val firstNow by rememberUpdatedState(first)
+    // Références fixes : seules les lignes qui changent sont redessinées.
+    val latestCursor by rememberUpdatedState(cursorNow)
+    val latestMove by rememberUpdatedState(onMove)
+    val latestOpen by rememberUpdatedState(onOpen)
+    val latestFirst by rememberUpdatedState(first)
+    val actions = remember {
+        GuideActions(
+            tap = { channel, row, from, to ->
+                val at = latestCursor()
+                if (at.row == row && (from == null || at.time >= from && at.time < to)) latestOpen(channel)
+                else latestMove(at.copy(row = row, time = from ?: at.time))
+            },
+            drag = { slots -> latestMove(latestCursor().shifted(-slots * GuideCursor.SLOT_MS, latestFirst)) }
+        )
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -240,6 +256,8 @@ private fun GuideGrid(
             .onFocusChanged { focused = it.isFocused }
             .onKeyEvent { event ->
                 val key = event.nativeKeyEvent
+                val at = cursorNow()
+                val channel = channels[at.row]
                 if (key.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || key.keyCode == KeyEvent.KEYCODE_ENTER) {
                     // Un appui commencé sur l'écran précédent ne compte pas.
                     if (key.action == KeyEvent.ACTION_DOWN) pressed = true
@@ -251,13 +269,13 @@ private fun GuideGrid(
                 }
                 if (key.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
                 val target = when (key.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP -> if (cursor.row > 0) cursor.copy(row = cursor.row - 1) else null
-                    KeyEvent.KEYCODE_DPAD_DOWN -> if (cursor.row < channels.lastIndex) cursor.copy(row = cursor.row + 1) else null
-                    KeyEvent.KEYCODE_CHANNEL_UP -> cursor.copy(row = (cursor.row - PAGE_ROWS).coerceAtLeast(0))
-                    KeyEvent.KEYCODE_CHANNEL_DOWN -> cursor.copy(row = (cursor.row + PAGE_ROWS).coerceAtMost(channels.lastIndex))
-                    KeyEvent.KEYCODE_DPAD_LEFT -> cursor.left(programsOf(channel), first)
+                    KeyEvent.KEYCODE_DPAD_UP -> if (at.row > 0) at.copy(row = at.row - 1) else null
+                    KeyEvent.KEYCODE_DPAD_DOWN -> if (at.row < channels.lastIndex) at.copy(row = at.row + 1) else null
+                    KeyEvent.KEYCODE_CHANNEL_UP -> at.copy(row = (at.row - PAGE_ROWS).coerceAtLeast(0))
+                    KeyEvent.KEYCODE_CHANNEL_DOWN -> at.copy(row = (at.row + PAGE_ROWS).coerceAtMost(channels.lastIndex))
+                    KeyEvent.KEYCODE_DPAD_LEFT -> at.left(programsOf(channel), first)
                     // Au bout du guide, la sélection reste dans la grille.
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> cursor.right(programsOf(channel), first) ?: cursor
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> at.right(programsOf(channel), first) ?: at
                     else -> null
                 } ?: return@onKeyEvent false
                 onMove(target)
@@ -277,58 +295,69 @@ private fun GuideGrid(
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp)) {
             itemsIndexed(channels, key = { _, item -> item.id }) { row, item ->
                 val rowPrograms = programsOf(item)
-                val cells = remember(rowPrograms, cursor.windowStart) { cursor.cells(rowPrograms) }
-                val isRow = row == cursor.row
-                Row(modifier = Modifier.fillMaxWidth().height(ROW_DP.dp).testTag("guide_row_${item.channelNumber}"), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(NAME_PART).fillMaxHeight()
-                            .pointerInput(item) { detectTapGestures { if (current.row == row) onOpen(item) else onMove(current.copy(row = row)) } }
-                            .padding(horizontal = 6.dp)
-                    ) {
-                        Label(item.channelNumber.toString(), 10.sp, color = SoftText)
-                        ChannelLogo(item, width = 36.dp, height = 24.dp)
-                        Label(item.name, 11.sp, if (isRow) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
-                    }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f - NAME_PART)
-                            .fillMaxHeight()
-                            .pointerInput(Unit) {
-                                var dragged = 0f
-                                detectHorizontalDragGestures(onDragStart = { dragged = 0f }) { _, amount ->
-                                    dragged += amount
-                                    val slot = size.width / (GuideCursor.WINDOW_MS / GuideCursor.SLOT_MS)
-                                    val steps = (dragged / slot).toInt()
-                                    if (steps != 0) {
-                                        dragged -= steps * slot
-                                        onMove(current.shifted(-steps * GuideCursor.SLOT_MS, firstNow))
-                                    }
-                                }
-                            }
-                            .drawWithContent {
-                                drawContent()
-                                val x = size.width * (now - cursor.windowStart) / GuideCursor.WINDOW_MS
-                                if (x in 0f..size.width) drawLine(OrientCoralRed, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
-                            }
-                    ) {
-                        for (cell in cells) {
-                            val from = maxOf(cell.start, cursor.windowStart)
-                            val to = minOf(cell.end, cursor.windowStart + GuideCursor.WINDOW_MS)
-                            val chosen = isRow && cursor.time >= from && cursor.time < to
-                            ProgramCell(
-                                cell, now, chosen, focused || !remote,
-                                empty = if (isLocked(item)) tr("Verrouillée") else if (isLoaded(item)) tr("Pas d'information") else tr("Chargement du guide…"),
-                                modifier = Modifier.weight((to - from).toFloat()).pointerInput(cell, row) {
-                                    detectTapGestures {
-                                        val at = current
-                                        if (at.row == row && at.time >= from && at.time < to) onOpen(item) else onMove(at.copy(row = row, time = from))
-                                    }
-                                }
-                            )
+                GuideRow(
+                    item, row, cells = remember(rowPrograms, cursor.windowStart) { cursor.cells(rowPrograms) }, cursor.windowStart,
+                    chosenTime = if (row == cursor.row) cursor.time else null, now, highlight = focused || !remote,
+                    locked = isLocked(item), loaded = isLoaded(item), actions
+                )
+            }
+        }
+    }
+}
+
+private class GuideActions(
+    /** Nom de chaîne ([from] null) ou case touchés : une fois pour choisir, une seconde fois pour ouvrir. */
+    val tap: (channel: LiveChannelEntity, row: Int, from: Long?, to: Long) -> Unit,
+    /** Glissement du doigt, en demi-heures. */
+    val drag: (slots: Int) -> Unit
+)
+
+@Composable
+private fun GuideRow(
+    channel: LiveChannelEntity, row: Int, cells: List<GuideCell>, windowStart: Long, chosenTime: Long?, now: Long,
+    highlight: Boolean, locked: Boolean, loaded: Boolean, actions: GuideActions
+) {
+    Row(modifier = Modifier.fillMaxWidth().height(ROW_DP.dp).testTag("guide_row_${channel.channelNumber}"), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(NAME_PART).fillMaxHeight()
+                .pointerInput(channel, row) { detectTapGestures { actions.tap(channel, row, null, 0L) } }
+                .padding(horizontal = 6.dp)
+        ) {
+            Label(channel.channelNumber.toString(), 10.sp, color = SoftText)
+            ChannelLogo(channel, width = 36.dp, height = 24.dp)
+            Label(channel.name, 11.sp, if (chosenTime != null) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f))
+        }
+        Row(
+            modifier = Modifier
+                .weight(1f - NAME_PART)
+                .fillMaxHeight()
+                .pointerInput(Unit) {
+                    var dragged = 0f
+                    detectHorizontalDragGestures(onDragStart = { dragged = 0f }) { _, amount ->
+                        dragged += amount
+                        val slot = size.width / (GuideCursor.WINDOW_MS / GuideCursor.SLOT_MS)
+                        val steps = (dragged / slot).toInt()
+                        if (steps != 0) {
+                            dragged -= steps * slot
+                            actions.drag(steps)
                         }
                     }
                 }
+                .drawWithContent {
+                    drawContent()
+                    val x = size.width * (now - windowStart) / GuideCursor.WINDOW_MS
+                    if (x in 0f..size.width) drawLine(OrientCoralRed, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+                }
+        ) {
+            for (cell in cells) {
+                val from = maxOf(cell.start, windowStart)
+                val to = minOf(cell.end, windowStart + GuideCursor.WINDOW_MS)
+                ProgramCell(
+                    cell, now, chosen = chosenTime != null && chosenTime >= from && chosenTime < to, highlight,
+                    empty = if (locked) tr("Verrouillée") else if (loaded) tr("Pas d'information") else tr("Chargement du guide…"),
+                    modifier = Modifier.weight((to - from).toFloat()).pointerInput(channel, cell, row, windowStart) { detectTapGestures { actions.tap(channel, row, from, to) } }
+                )
             }
         }
     }
