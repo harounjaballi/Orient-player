@@ -65,18 +65,27 @@ interface OrientDao {
         catalogVersion.incrementAndGet()
         val oldChannels = getChannelStates(playlistId).associateByTo(HashMap()) { it.contentKey }
         deleteChannelsByPlaylist(playlistId)
-        for (chunk in channels.chunked(WRITE_SIZE)) insertChannels(chunk.map { item -> oldChannels.remove(item.streamUrl)?.applyTo(item) ?: item })
+        var position = 0
+        for (chunk in channels.chunked(WRITE_SIZE)) insertChannels(chunk.map { item ->
+            (oldChannels.remove(item.streamUrl)?.applyTo(item) ?: item).copy(position = position++)
+        })
         oldChannels.clear()
 
         val oldMovies = getMovieStates(playlistId).associateByTo(HashMap()) { it.contentKey }
         deleteMoviesByPlaylist(playlistId)
-        for (chunk in movies.chunked(WRITE_SIZE)) insertMovies(chunk.map { item -> oldMovies.remove(item.streamUrl)?.applyTo(item) ?: item })
+        position = 0
+        for (chunk in movies.chunked(WRITE_SIZE)) insertMovies(chunk.map { item ->
+            (oldMovies.remove(item.streamUrl)?.applyTo(item) ?: item).copy(position = position++)
+        })
         oldMovies.clear()
 
         val oldSeries = getSeriesStates(playlistId).associateByTo(HashMap()) { it.contentKey }
         deleteSeriesByPlaylist(playlistId)
+        position = 0
         val seriesIds = series.chunked(WRITE_SIZE).flatMap { chunk ->
-            insertSeriesList(chunk.map { (item, _) -> oldSeries.remove(item.remoteId.ifEmpty { item.title })?.applyTo(item) ?: item })
+            insertSeriesList(chunk.map { (item, _) ->
+                (oldSeries.remove(item.remoteId.ifEmpty { item.title })?.applyTo(item) ?: item).copy(position = position++)
+            })
         }
         series.forEachIndexed { index, (_, episodes) ->
             if (episodes.isNotEmpty()) replaceEpisodes(seriesIds[index], episodes)
@@ -109,7 +118,7 @@ interface OrientDao {
         }
         val strings = SharedStrings()
         return CatalogSnapshot(version, readByPages({ after, count -> getChannelsPage(after, count).map(strings::share) }, { it.id })
-            .sortedWith(compareBy({ it.playlistId }, { it.channelNumber })))
+            .sortedWith(compareBy({ it.playlistId }, { it.position }, { it.channelNumber })))
     }
 
     fun observeAllChannels(): Flow<List<LiveChannelEntity>> = observeCatalog(observeChannelsChanges(), ::readChannels)
@@ -150,7 +159,8 @@ interface OrientDao {
             return known.updated { item -> (states[item.id] ?: MovieState(item.id)).applyTo(item) }
         }
         val strings = SharedStrings()
-        return CatalogSnapshot(version, readByPages({ after, count -> getMoviesPage(after, count).map(strings::share) }, { it.id }))
+        return CatalogSnapshot(version, readByPages({ after, count -> getMoviesPage(after, count).map(strings::share) }, { it.id })
+            .sortedWith(compareBy({ it.playlistId }, { it.position })))
     }
 
     fun observeAllMovies(): Flow<List<VodMovieEntity>> = observeCatalog(observeMoviesChanges(), ::readMovies)
@@ -191,7 +201,8 @@ interface OrientDao {
             return known.updated { item -> (states[item.id] ?: SeriesState(item.id)).applyTo(item) }
         }
         val strings = SharedStrings()
-        return CatalogSnapshot(version, readByPages({ after, count -> getSeriesPage(after, count).map(strings::share) }, { it.id }))
+        return CatalogSnapshot(version, readByPages({ after, count -> getSeriesPage(after, count).map(strings::share) }, { it.id })
+            .sortedWith(compareBy({ it.playlistId }, { it.position })))
     }
 
     fun observeAllSeries(): Flow<List<SeriesEntity>> = observeCatalog(observeSeriesChanges(), ::readSeries)

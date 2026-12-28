@@ -250,6 +250,19 @@ fun OrientFullscreenVideoPlayer(
         var reconnection: Job? = null
         val listener = object : Player.Listener {
             fun reconnectOrGiveUp(reason: String) {
+                // Une chaîne qui marchait revient dès que possible : une coupure d'Internet peut durer.
+                if (item.isLiveChannel && hasStarted) {
+                    val wait = if (autoReconnectCount == 0) 300L else (1_000L * autoReconnectCount).coerceAtMost(5_000L)
+                    autoReconnectCount++
+                    errorMessage = tr("Coupure : retour au direct…")
+                    isBuffering = true
+                    reconnection?.cancel()
+                    reconnection = scope.launch {
+                        delay(wait)
+                        player.reconnectToLive()
+                    }
+                    return
+                }
                 if (autoReconnectCount < 3) {
                     autoReconnectCount++
                     errorMessage = tr("Reconnexion automatique au flux (%1/3)…", autoReconnectCount)
@@ -336,7 +349,7 @@ fun OrientFullscreenVideoPlayer(
                     return
                 }
                 // Format illisible : VLC tout de suite. Coupure : VLC seulement après trois essais.
-                if (!useVlc && (error.needsVlc() || autoReconnectCount >= 3) && PlayerEngines.switchToVlc(item.streamUrl)) {
+                if (!useVlc && (error.needsVlc() || (autoReconnectCount >= 3 && !(item.isLiveChannel && hasStarted))) && PlayerEngines.switchToVlc(item.streamUrl)) {
                     changeEngine(vlc = true)
                 } else {
                     reconnectOrGiveUp(error.errorCodeName)
@@ -350,6 +363,14 @@ fun OrientFullscreenVideoPlayer(
             reconnection?.cancel()
             player.removeListener(listener)
         }
+    }
+
+    // La chaîne se fige ou prend du retard : on revient au direct.
+    StayLive(player, item.streamUrl, item.isLiveChannel) {
+        errorMessage = tr("Coupure : retour au direct…")
+        player.stop()
+        isBuffering = true
+        player.reconnectToLive()
     }
 
     // Libère le lecteur en quittant l'écran ou en changeant de moteur
@@ -1057,17 +1078,26 @@ fun OrientMiniPlayerPreview(
         var reconnection: Job? = null
         var cuts = 0
         val listener = object : Player.Listener {
+            fun reconnectSoon() {
+                val wait = if (cuts == 0) 300L else (1_000L * cuts).coerceAtMost(5_000L)
+                cuts++
+                isBuffering = true
+                reconnection?.cancel()
+                reconnection = scope.launch {
+                    delay(wait)
+                    miniPlayer.reconnectToLive()
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     LiveFormats.started(streamUrl)
                     hasStarted = true
-                } else if (playbackState == Player.STATE_ENDED && cuts++ < 3) {
+                    cuts = 0
+                } else if (playbackState == Player.STATE_ENDED) {
                     miniPlayer.stop()
-                    reconnection = scope.launch {
-                        delay(1_000L)
-                        miniPlayer.reconnectToLive()
-                    }
+                    if (hasStarted) reconnectSoon()
                 }
             }
 
@@ -1082,6 +1112,7 @@ fun OrientMiniPlayerPreview(
                         miniPlayer.prepare()
                     }
                 } else if (!useVlc && error.needsVlc() && PlayerEngines.switchToVlc(streamUrl)) useVlc = true
+                else if (hasStarted) reconnectSoon()
             }
         }
         miniPlayer.addListener(listener)
@@ -1089,6 +1120,12 @@ fun OrientMiniPlayerPreview(
             reconnection?.cancel()
             miniPlayer.removeListener(listener)
         }
+    }
+
+    StayLive(miniPlayer, streamUrl, isLive = true) {
+        miniPlayer.stop()
+        isBuffering = true
+        miniPlayer.reconnectToLive()
     }
 
     DisposableEffect(lease) {

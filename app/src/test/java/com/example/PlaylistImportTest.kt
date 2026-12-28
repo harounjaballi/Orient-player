@@ -61,6 +61,13 @@ class PlaylistImportTest {
             val query = exchange.requestURI.rawQuery.orEmpty()
             val path = exchange.requestURI.path
             val body = when {
+                path == "/get.php" && "username=ordre" in query -> """#EXTM3U
+#EXTINF:-1 group-title="Inconnu",X
+http://x/live/u/p/1.ts
+#EXTINF:-1 group-title="Adultes",Y
+http://x/live/u/p/2.ts
+#EXTINF:-1 group-title="Sport",Z
+http://x/live/u/p/3.ts""".toByteArray()
                 path == "/liste.m3u" -> m3u().toByteArray()
                 path == "/guide.xml.gz" -> gzip(xmltv())
                 "password=faux" in query -> """{"user_info":{"auth":0}}""".toByteArray()
@@ -127,6 +134,31 @@ class PlaylistImportTest {
         assertEquals(listOf("France" to 1, "Tunisie" to 1, "Sport" to 2, "Autres" to 1), catalog.categoryCounts)
     }
 
+    /** Ni le numéro des chaînes, ni un favori, ni une mise à jour ne changent l'ordre envoyé par le serveur. */
+    @Test
+    fun lesChainesEtFilmsGardentLOrdreDuServeur(): Unit = runBlocking {
+        val streams = """[{"num":30,"name":"A","stream_id":1,"category_id":"1"},{"num":5,"name":"B","stream_id":2,"category_id":"1"},{"num":5,"name":"C","stream_id":3,"category_id":"1"}]"""
+        liveStreams = streams
+        addXtream()
+        assertEquals(listOf("A", "B", "C"), repository.allChannels.first().map { it.name })
+        repository.toggleChannelFavorite(repository.allChannels.first()[2])
+        liveStreams = streams.replaceFirst("[", """[{"num":99,"name":"Nouvelle","stream_id":4,"category_id":"1"},""")
+        repository.refreshPlaylists(0)
+        assertEquals(listOf("Nouvelle", "A", "B", "C"), repository.allChannels.first().map { it.name })
+
+        val id = repository.allPlaylists.first().single().id
+        val film = repository.allMovies.first().single()
+        db.orientDao().replacePlaylistContent(id, emptyList(), listOf(film.copy(id = 0, title = "Nouveau", streamUrl = "n"), film.copy(id = 0)), emptyList())
+        assertEquals(listOf("Nouveau", film.title), repository.allMovies.first().map { it.title })
+    }
+
+    @Test
+    fun unLienM3uSuitLesBouquetsDuServeur(): Unit = runBlocking {
+        repository.addPlaylist(identity, "M", PlaylistProtocol.M3U, "$base/get.php?username=ordre&password=p&type=m3u_plus", "", "", "")
+        val catalog = com.example.ui.viewmodel.Catalog.of(repository.allChannels.first(), { it.category }, { it.categoryRank.toLong() }, { false })
+        assertEquals(listOf("Sport", "Adultes", "Inconnu"), catalog.categoryCounts.map { it.first })
+    }
+
     /** Un favori ne relit que les favoris ; le reste de la liste garde les mêmes objets en mémoire. */
     @Test
     fun unFavoriNeRelitPasToutLeCatalogue(): Unit = runBlocking {
@@ -175,13 +207,13 @@ class PlaylistImportTest {
         addXtream()
         val movie = repository.allMovies.first().single().copy(isFavorite = true, resumePositionMs = 5, lastWatchedMillis = 9)
         val playlist = repository.allPlaylists.first().single()
-        fun open() = Room.databaseBuilder(context, OrientDatabase::class.java, "ancienne.db").addMigrations(OrientDatabase.MIGRATION_2_3, OrientDatabase.MIGRATION_3_4).build()
+        fun open() = Room.databaseBuilder(context, OrientDatabase::class.java, "ancienne.db").addMigrations(OrientDatabase.MIGRATION_2_3, OrientDatabase.MIGRATION_3_4, OrientDatabase.MIGRATION_4_5).build()
         open().apply { orientDao().insertPlaylist(playlist); orientDao().insertMovies(listOf(movie, movie.copy(id = 77, lastWatchedMillis = 0))); close() }
         SQLiteDatabase.openDatabase(context.getDatabasePath("ancienne.db").path, null, SQLiteDatabase.OPEN_READWRITE).use {
             for (table in listOf("vod_movies", "series", "live_channels")) {
                 val sql = it.rawQuery("SELECT sql FROM sqlite_master WHERE name = '$table'", null).use { row -> row.moveToFirst(); row.getString(0) }
-                val old = sql.replace(Regex(", `(watchCount|categoryRank)` INTEGER NOT NULL DEFAULT 0"), "")
-                assertFalse("watchCount" in old || "categoryRank" in old)
+                val old = sql.replace(Regex(", `(watchCount|categoryRank|position)` INTEGER NOT NULL DEFAULT 0"), "")
+                assertFalse("watchCount" in old || "categoryRank" in old || "`position`" in old)
                 it.execSQL("ALTER TABLE $table RENAME TO copie")
                 it.execSQL(old)
                 val columns = it.rawQuery("SELECT * FROM $table", null).use { row -> row.columnNames.joinToString { name -> "`$name`" } }

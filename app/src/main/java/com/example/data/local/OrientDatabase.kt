@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         EpisodeEntity::class,
         EpgProgramEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class OrientDatabase : RoomDatabase() {
@@ -44,6 +44,16 @@ abstract class OrientDatabase : RoomDatabase() {
             }
         }
 
+        /** Ordre des chaînes, films et séries chez le fournisseur : là aussi, les playlists sont relues. */
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("live_channels", "vod_movies", "series")) {
+                    db.execSQL("ALTER TABLE $table ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+                }
+                db.execSQL("UPDATE playlists SET lastUpdatedMillis = 1 WHERE lastUpdatedMillis > 1")
+            }
+        }
+
         @Volatile
         private var INSTANCE: OrientDatabase? = null
 
@@ -53,7 +63,7 @@ abstract class OrientDatabase : RoomDatabase() {
                     context.applicationContext,
                     OrientDatabase::class.java,
                     "orient_player_iptv.db"
-                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4).fallbackToDestructiveMigration(true).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).fallbackToDestructiveMigration(true).build().also { INSTANCE = it }
             }
         }
     }
