@@ -74,6 +74,7 @@ data class TypedChannel(val digits: String, val name: String?)
 enum class OrientNavTab(val titleFr: String) {
     HOME_HUB("Accueil"),
     LIVE_TV("TV en direct"),
+    GUIDE("Guide TV"),
     MOVIES("Films"),
     SERIES("Séries"),
     RADIOS("Radios"),
@@ -503,7 +504,7 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     /** Faux quand l'écran affiché n'est pas celui des chaînes : la touche garde alors son rôle habituel. */
     fun typeChannelDigit(digit: Int): Boolean {
         val playing = _fullscreenPlayback.value
-        val onChannels = if (playing != null) playing.channelId != null else _currentTab.value == OrientNavTab.LIVE_TV
+        val onChannels = if (playing != null) playing.channelId != null else _currentTab.value in setOf(OrientNavTab.LIVE_TV, OrientNavTab.GUIDE)
         if (!onChannels) return false
         val digits = (_typedChannel.value?.digits.orEmpty() + digit).trimStart('0').take(MAX_CHANNEL_DIGITS)
         if (digits.isEmpty()) return true
@@ -531,6 +532,24 @@ class OrientViewModel(application: Application) : AndroidViewModel(application) 
     fun cancelTypedChannel() {
         typingJob?.cancel()
         _typedChannel.value = null
+    }
+
+    // --- GUIDE TV EN GRILLE ---
+    private val guide = GuideLoader(viewModelScope) { channel ->
+        val from = GuideCursor.slotOf(System.currentTimeMillis())
+        repository.loadGuide(channel, from, from + GuideCursor.LENGTH_MS)
+    }
+    val guidePrograms: StateFlow<Map<Long, List<EpgProgramEntity>>> = guide.programs
+
+    fun showGuideRows(channels: List<LiveChannelEntity>) = guide.show(channels)
+
+    /** Touche Guide de la télécommande. Faux pendant un film ou une radio : la touche ne coupe pas la lecture. */
+    fun openGuide(): Boolean {
+        val playing = _fullscreenPlayback.value
+        if (showActivation.value != false || playing != null && playing.channelId == null) return false
+        if (playing != null) savePlaybackProgressAndClose(0L, 0L)
+        selectTab(OrientNavTab.GUIDE)
+        return true
     }
 
     // --- DERNIÈRE CHAÎNE AU DÉMARRAGE ---

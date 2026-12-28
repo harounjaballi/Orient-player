@@ -70,6 +70,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
@@ -244,6 +245,7 @@ private fun OrientHeader(currentTab: OrientNavTab, tabTitle: (OrientNavTab) -> S
         ) {
             val tabs = buildList {
                 add(OrientNavTab.LIVE_TV to Icons.Default.LiveTv)
+                add(OrientNavTab.GUIDE to Icons.Default.CalendarMonth)
                 add(OrientNavTab.MOVIES to Icons.Default.Theaters)
                 add(OrientNavTab.SERIES to Icons.Default.Movie)
                 // Radios s'ouvre depuis l'accueil ou le menu : l'onglet n'apparaît que sur son écran.

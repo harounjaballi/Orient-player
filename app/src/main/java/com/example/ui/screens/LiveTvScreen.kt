@@ -405,7 +405,7 @@ internal fun ChannelRow(
 
 /** Logo fourni par la playlist ; les initiales de la chaîne restent visibles s'il manque. */
 @Composable
-private fun ChannelLogo(channel: LiveChannelEntity, width: Dp, height: Dp) {
+internal fun ChannelLogo(channel: LiveChannelEntity, width: Dp, height: Dp) {
     var loaded by remember(channel.logoUrl) { mutableStateOf(false) }
     Box(
         contentAlignment = Alignment.Center,

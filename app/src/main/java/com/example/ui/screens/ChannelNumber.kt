@@ -31,7 +31,7 @@ internal fun digitOf(keyCode: Int): Int? = when (keyCode) {
 }
 
 /** Les chiffres composent un numéro ; OK l'ouvre tout de suite et Retour l'annule. Un champ de texte garde ses chiffres pour lui. */
-internal fun Modifier.channelNumberKeys(isTyping: Boolean, onDigit: (Int) -> Boolean, onConfirm: () -> Unit, onCancel: () -> Unit) = this
+internal fun Modifier.channelNumberKeys(isTyping: Boolean, onDigit: (Int) -> Boolean, onConfirm: () -> Unit, onCancel: () -> Unit, onGuide: () -> Boolean) = this
     .onPreviewKeyEvent { event ->
         if (!isTyping) return@onPreviewKeyEvent false
         val released = event.nativeKeyEvent.action == KeyEvent.ACTION_UP
@@ -44,6 +44,7 @@ internal fun Modifier.channelNumberKeys(isTyping: Boolean, onDigit: (Int) -> Boo
         true
     }
     .onKeyEvent { event ->
+        if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_GUIDE && event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) return@onKeyEvent onGuide()
         val digit = digitOf(event.nativeKeyEvent.keyCode)
         digit != null && event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN && event.nativeKeyEvent.repeatCount == 0 && onDigit(digit)
     }

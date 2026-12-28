@@ -35,6 +35,16 @@ private val PLACEHOLDER = Regex("%[1-9]")
 
 /** Français vers (anglais, arabe). */
 internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
+    "Guide TV" to ("TV guide" to "دليل البرامج"),
+    "Regarder la chaîne" to ("Watch the channel" to "مشاهدة القناة"),
+    "Plus tôt" to ("Earlier" to "قبل ذلك"),
+    "Maintenant" to ("Now" to "الآن"),
+    "Chaîne %1" to ("Channel %1" to "القناة %1"),
+    "en cours" to ("on now" to "يعرض الآن"),
+    "Chargement du guide…" to ("Loading the guide…" to "جاري تحميل الدليل…"),
+    "Aucun programme annoncé par votre fournisseur pour ces heures." to ("Your provider lists no programme for these hours." to "لم يعلن المزود عن أي برنامج لهذه الساعات."),
+    "Pas d'information" to ("No information" to "لا توجد معلومات"),
+    "Demain" to ("Tomorrow" to "غدا"),
     "Bonjour, je veux renouveler Orient Player. Adresse MAC : %1" to ("Hello, I want to renew Orient Player. MAC address: %1" to "مرحبا، أريد تجديد اشتراك Orient Player. عنوان MAC: %1"),
     "Aucune chaîne à ce numéro" to ("No channel with this number" to "لا توجد قناة بهذا الرقم"),
     "Votre essai gratuit se termine dans moins de 24 heures" to ("Your free trial ends in less than 24 hours" to "تنتهي تجربتك المجانية خلال أقل من 24 ساعة"),

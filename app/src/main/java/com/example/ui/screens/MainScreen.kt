@@ -88,6 +88,7 @@ import com.example.core.ResumeNotification
 import com.example.R
 import com.example.remote.OrientRemote
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.CalendarMonth
 import com.example.BuildConfig
 import com.example.core.UpdateState
 import com.example.ui.viewmodel.CatalogSection
@@ -123,7 +124,7 @@ fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
     Box(
         modifier = Modifier.fillMaxSize().channelNumberKeys(
             isTyping = typedChannel != null, onDigit = { viewModel.typeChannelDigit(it) },
-            onConfirm = { viewModel.openTypedChannel() }, onCancel = { viewModel.cancelTypedChannel() }
+            onConfirm = { viewModel.openTypedChannel() }, onCancel = { viewModel.cancelTypedChannel() }, onGuide = { viewModel.openGuide() }
         )
     ) {
         MainContent(viewModel, remote)
@@ -237,7 +238,7 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
 
     if (fullscreenPlayback == null && currentTab != OrientNavTab.HOME_HUB) {
         BackHandler {
-            viewModel.selectTab(OrientNavTab.HOME_HUB)
+            viewModel.selectTab(if (currentTab == OrientNavTab.GUIDE) OrientNavTab.LIVE_TV else OrientNavTab.HOME_HUB)
         }
     }
 
@@ -285,7 +286,7 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
 
     // Ces écrans ont leur propre barre du haut et leur propre barre de commandes (OrientFrame).
     val hasOwnFrame = currentTab in setOf(
-        OrientNavTab.LIVE_TV, OrientNavTab.MOVIES, OrientNavTab.SERIES, OrientNavTab.RADIOS, OrientNavTab.FAVORITES
+        OrientNavTab.LIVE_TV, OrientNavTab.GUIDE, OrientNavTab.MOVIES, OrientNavTab.SERIES, OrientNavTab.RADIOS, OrientNavTab.FAVORITES
     )
     val showsLiveTv = currentTab == OrientNavTab.LIVE_TV
     val tvFocus = rememberTvFocusScope(currentTab, enabled = !hasOwnFrame)
@@ -400,6 +401,25 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
                     onZapChannel = { viewModel.zapChannel(it) },
                     onVerifyParentalPin = { viewModel.verifyParentalPin(it) }
                 )
+
+                OrientNavTab.GUIDE -> {
+                    val guidePrograms by viewModel.guidePrograms.collectAsStateWithLifecycle()
+                    GuideScreen(
+                        catalog = liveCatalog,
+                        programs = guidePrograms,
+                        selectedCategory = selectedLiveCat,
+                        selectedChannel = selectedChannel,
+                        isLocked = { it.isAdult && parentalEnabled && !isAdultUnlocked },
+                        tabTitle = { tr(it.titleFr) },
+                        onSelectTab = { viewModel.selectTab(it) },
+                        onOpenMenu = { viewModel.setShowQuickMenuModal(true) },
+                        onSelectCategory = { viewModel.selectLiveCategory(it) },
+                        onShowRows = { viewModel.showGuideRows(it) },
+                        onOpenChannel = { viewModel.selectChannel(it, openFullscreen = true) },
+                        onVerifyParentalPin = { viewModel.verifyParentalPin(it) },
+                        onAddPlaylist = { viewModel.selectTab(OrientNavTab.PLAYLISTS) }
+                    )
+                }
 
                 OrientNavTab.MOVIES -> MoviesScreen(
                     catalog = movieCatalog,
@@ -1045,6 +1065,7 @@ private fun iconForTab(tab: OrientNavTab): ImageVector {
     return when (tab) {
         OrientNavTab.HOME_HUB -> Icons.Default.Home
         OrientNavTab.LIVE_TV -> Icons.Default.LiveTv
+        OrientNavTab.GUIDE -> Icons.Default.CalendarMonth
         OrientNavTab.MOVIES -> Icons.Default.Movie
         OrientNavTab.SERIES -> Icons.Default.VideoLibrary
         OrientNavTab.RADIOS -> Icons.Default.Radio

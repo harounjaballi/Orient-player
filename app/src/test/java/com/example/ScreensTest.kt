@@ -309,6 +309,28 @@ class ScreensTest {
     }
 
     @Test
+    fun guideTvEnGrille() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.visibleChannels.value.isNotEmpty() }
+        rule.runOnUiThread { assertEquals(true, viewModel.openGuide()) }
+        val deux = viewModel.visibleChannels.value.first { it.name == "Chaîne 2" }
+        waitFor { viewModel.guidePrograms.value[deux.id]?.size == 2 }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Le journal").fetchSemanticsNodes().let { assertEquals(1, it.size) }
+        capture("guide_tv")
+        // Au doigt : une fois pour choisir, une seconde fois pour ouvrir.
+        rule.onNodeWithText("Le journal").performClick()
+        rule.waitForIdle()
+        assertEquals("détail et case", 2, rule.onAllNodesWithText("Le journal").fetchSemanticsNodes().size)
+        rule.onAllNodesWithText("Le journal")[1].performClick()
+        waitFor { viewModel.fullscreenPlayback.value?.title == "2. Chaîne 2" }
+        rule.runOnUiThread { assertEquals("depuis une chaîne", true, viewModel.openGuide()) }
+        assertEquals(null, viewModel.fullscreenPlayback.value)
+    }
+
+    @Test
     fun rangerLesBouquets() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]

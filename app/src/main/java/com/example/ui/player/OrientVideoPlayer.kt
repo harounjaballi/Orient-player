@@ -444,7 +444,7 @@ fun OrientFullscreenVideoPlayer(
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN || showChannelMenu) return@onKeyEvent false
                 val code = event.nativeKeyEvent.keyCode
                 // Les chiffres composent un numéro de chaîne, affiché par l'écran principal.
-                if (code == KeyEvent.KEYCODE_BACK || digitOf(code) != null) return@onKeyEvent false
+                if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_GUIDE || digitOf(code) != null) return@onKeyEvent false
                 showControls = true
                 keyCount++
                 when (code) {

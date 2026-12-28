@@ -358,6 +358,14 @@ class OrientRepository(
         if (programs.isNotEmpty()) dao.replaceEpgForChannel(channel.epgKey, programs)
     }
 
+    /** Programmes d'une ligne du guide : ceux déjà téléchargés, sinon ceux que le serveur donne pour cette chaîne. */
+    suspend fun loadGuide(channel: LiveChannelEntity, from: Long, to: Long): List<EpgProgramEntity> {
+        val stored = if (channel.epgKey.endsWith("|")) emptyList() else dao.getEpgForChannel(channel.epgKey, from, to)
+        if (channel.remoteId.isEmpty() && stored.isNotEmpty()) return stored
+        val playlist = dao.getPlaylist(channel.playlistId) ?: return stored
+        return IptvProtocolService.fetchGuide(playlist, channel).ifEmpty { stored }
+    }
+
     suspend fun loadCatchUp(channel: LiveChannelEntity): Result<List<CatchUpProgram>> {
         val playlist = dao.getPlaylist(channel.playlistId) ?: return Result.failure(Exception(tr("Playlist introuvable")))
         return IptvProtocolService.fetchXtreamCatchUp(playlist, channel)

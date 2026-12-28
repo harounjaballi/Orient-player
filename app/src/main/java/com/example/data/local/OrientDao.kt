@@ -266,6 +266,9 @@ interface OrientDao {
     @Query("SELECT * FROM epg_programs WHERE endMillis > :from AND startMillis < :to ORDER BY startMillis ASC")
     fun observeEpgBetween(from: Long, to: Long): Flow<List<EpgProgramEntity>>
 
+    @Query("SELECT * FROM epg_programs WHERE epgKey = :epgKey AND endMillis > :from AND startMillis < :to ORDER BY startMillis ASC")
+    suspend fun getEpgForChannel(epgKey: String, from: Long, to: Long): List<EpgProgramEntity>
+
     @Insert
     suspend fun insertEpg(programs: List<EpgProgramEntity>)
 
