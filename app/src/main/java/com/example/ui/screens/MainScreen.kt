@@ -123,6 +123,8 @@ fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
     val typedChannel by viewModel.typedChannel.collectAsStateWithLifecycle()
     val showActivation by viewModel.showActivation.collectAsStateWithLifecycle()
     val isContentReady by viewModel.isContentReady.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
+    var askExit by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
             // Dernière minute de la minuterie : OK garde la lecture, sans rien ouvrir d'autre.
@@ -135,7 +137,9 @@ fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
             onConfirm = { viewModel.openTypedChannel() }, onCancel = { viewModel.cancelTypedChannel() }, onGuide = { viewModel.openGuide() }, onPreviousChannel = { viewModel.openPreviousChannel() }
         )
     ) {
-        MainContent(viewModel, remote)
+        // Avant le contenu : chaque écran garde son propre Retour, et seul celui qui fermerait l'application arrive ici.
+        BackHandler { askExit = true }
+        MainContent(viewModel, remote, onExit = { askExit = true })
         SleepTimer.Host(isPlaying = playback != null, modifier = Modifier.align(Alignment.BottomCenter)) { viewModel.selectTab(OrientNavTab.HOME_HUB) }
         typedChannel?.let { TypedChannelCard(it, Modifier.align(Alignment.TopEnd)) }
         // Jamais pendant une vidéo.
@@ -148,12 +152,13 @@ fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
         if (playback == null && showActivation == false && isContentReady && notices.isEmpty() && updateIsSilent) renewal?.let { due ->
             RenewalDialog(due, whatsapp, identity.virtualMac, onDismiss = { viewModel.closeRenewal(due) })
         }
+        if (askExit) ExitDialog(onExit = { activity?.finishAndRemoveTask() }, onStay = { askExit = false })
         AdminNoticeHost(notices, isPlaying = playback != null, onClose = { viewModel.closeNotice(it) })
     }
 }
 
 @Composable
-private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
+private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote, onExit: () -> Unit) {
     val identity by viewModel.deviceIdentity.collectAsStateWithLifecycle()
     val previousChannel by viewModel.previousChannel.collectAsStateWithLifecycle()
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
@@ -238,7 +243,7 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
             whatsapp = whatsapp,
             isChecking = isCheckingActivation,
             onRefresh = { viewModel.refreshActivation() },
-            onExit = { activity?.finishAndRemoveTask() }
+            onExit = onExit
         )
         return
     }

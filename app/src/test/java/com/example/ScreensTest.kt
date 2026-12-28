@@ -332,6 +332,28 @@ class ScreensTest {
     }
 
     @Test
+    fun quitterDemandeConfirmation() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        fun retour() { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.SETTINGS) }
+        rule.waitForIdle()
+        retour()
+        assertEquals("Retour ramène d'abord à l'accueil", OrientNavTab.HOME_HUB, viewModel.currentTab.value)
+        rule.onNodeWithTag("exit_dialog").assertDoesNotExist()
+        retour()
+        waitFor { rule.onAllNodesWithTag("exit_dialog").fetchSemanticsNodes().isNotEmpty() }
+        captureDialog("quitter")
+        rule.onNodeWithTag("exit_no").performClick()
+        waitFor { rule.onAllNodesWithTag("exit_dialog").fetchSemanticsNodes().isEmpty() }
+        assertEquals(false, rule.activity.isFinishing)
+        retour()
+        rule.onNodeWithTag("exit_yes").performClick()
+        assertEquals(true, rule.activity.isFinishing)
+    }
+
+    @Test
     fun rangerLesBouquets() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
