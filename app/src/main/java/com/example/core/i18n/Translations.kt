@@ -35,6 +35,9 @@ private val PLACEHOLDER = Regex("%[1-9]")
 
 /** Français vers (anglais, arabe). */
 internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
+    "Voulez-vous quitter l'application ?" to ("Do you want to exit the app?" to "هل تريد الخروج من التطبيق؟"),
+    "Non, rester" to ("No, stay" to "لا، البقاء"),
+    "Oui, quitter" to ("Yes, exit" to "نعم، الخروج"),
     "La lecture s'arrête dans moins d'une minute" to ("Playback stops in less than a minute" to "يتوقف العرض خلال أقل من دقيقة"),
     "Appuyez sur OK pour continuer à regarder" to ("Press OK to keep watching" to "اضغط OK لمتابعة المشاهدة"),
     "Touchez ici pour continuer à regarder" to ("Tap here to keep watching" to "المس هنا لمتابعة المشاهدة"),
