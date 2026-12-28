@@ -1,0 +1,48 @@
+name: Sauvegarde de la base
+# Le dépôt est public : la copie est chiffrée avant d'être déposée, et rien de son contenu n'est écrit dans le journal.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: sauvegarde
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLE: ${{ secrets.SAUVEGARDE_CLE }}
+      SUPABASE_URL: https://isjuqfywlzwarxfdskjn.supabase.co
+      SUPABASE_KEY: sb_publishable_4Zn2Sv3H_gwRVTrLGWU8Vg_34WSRWqZ
+    steps:
+      - name: Copier et chiffrer
+        id: copie
+        run: |
+          set -euo pipefail
+          if [ -z "$CLE" ]; then
+            echo "::notice::Sauvegarde pas encore activée : créez la clé dans le panel, rubrique Sauvegarde."
+            exit 0
+          fi
+          acces=$(printf 'acces:%s' "$CLE" | sha256sum | cut -d' ' -f1)
+          echo "::add-mask::$acces"
+          printf '{"p_token":"%s"}' "$acces" > demande.json
+          curl -sS --fail --retry 3 --retry-delay 70 --max-time 120 -H "apikey: $SUPABASE_KEY" -H 'Content-Type: application/json' \
+            --data @demande.json -o copie.json "$SUPABASE_URL/rest/v1/rpc/backup_export"
+          if [ "$(jq -r .ok copie.json)" != true ]; then
+            echo "::error::Le serveur a refusé : $(jq -r '.error // "réponse inconnue"' copie.json). Vérifiez que SAUVEGARDE_CLE est la clé affichée par le panel."
+            exit 1
+          fi
+          nom="orient-$(date -u +%F).enc"
+          gzip -9c copie.json | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:CLE -out "$nom"
+          # Relecture : une sauvegarde qui ne s'ouvre pas ne sert à rien.
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:CLE -in "$nom" | gzip -dc | cmp - copie.json
+          rm copie.json demande.json
+          echo "nom=$nom" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.copie.outputs.nom != ''
+        with:
+          name: sauvegarde
+          path: ${{ steps.copie.outputs.nom }}
+          retention-days: 30
+          if-no-files-found: error
