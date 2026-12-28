@@ -57,6 +57,7 @@ svg{width:26px;height:26px;fill:currentColor;display:block}
 .fav .round{background:none;color:var(--gold)}
 #welcome{margin:auto;text-align:center;max-width:300px;display:grid;gap:10px}
 #welcome h1{margin:0;font-size:26px}
+#number{font-size:64px;line-height:1;font-variant-numeric:tabular-nums}
 #welcome p{margin:0;color:var(--soft)}
 @media (max-height:620px){#app{gap:9px}#remote{gap:9px!important}#pad{width:min(60vw,32vh)}.bar button,.key{min-height:44px}}
 </style>
@@ -64,7 +65,7 @@ svg{width:26px;height:26px;fill:currentColor;display:block}
 <body>
 <div id="app">
   <div id="msg" role="status" hidden></div>
-  <section id="welcome"><h1>Orient Remote</h1><p id="wait"></p></section>
+  <section id="welcome"><h1>Orient Remote</h1><p id="wait"></p><strong id="number" hidden></strong></section>
 
   <div class="top" id="top" hidden>
     <input id="search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" maxlength="80">
@@ -100,9 +101,9 @@ svg{width:26px;height:26px;fill:currentColor;display:block}
 </div>
 <script>
 const T={
- fr:{wait:'Connexion à la télévision…',search:'Rechercher sur la TV',star:'Ajouter ou retirer des favoris',list:'Voir les favoris',favs:'Favoris',none:'Aucun favori pour le moment.',back:'Retour',home:'Accueil',menu:'Menu',idle:'Rien en lecture',live:'En direct',fixed:'Réglé par le téléviseur',lost:'Télévision introuvable. Ouvrez Orient Player sur la télévision et restez sur le même Wi-Fi.',scan:'Sur la télévision, ouvrez Orient Remote puis scannez le QR code.',used:'Ce QR code n’est plus valable. Scannez celui affiché maintenant sur la télévision.',rew:'Reculer de 10 secondes',fwd:'Avancer de 10 secondes',toggle:'Lecture ou pause',next:'Épisode suivant',up:'Haut',down:'Bas',left:'Gauche',right:'Droite',vd:'Baisser le volume',vu:'Monter le volume',mute:'Couper le son',cd:'Chaîne précédente',cu:'Chaîne suivante',rm:'Retirer des favoris',seek:'Position'},
- en:{wait:'Connecting to the TV…',search:'Search on the TV',star:'Add or remove favourite',list:'Show favourites',favs:'Favourites',none:'No favourites yet.',back:'Back',home:'Home',menu:'Menu',idle:'Nothing playing',live:'Live',fixed:'Set on the TV itself',lost:'TV not found. Open Orient Player on the TV and stay on the same Wi-Fi.',scan:'On the TV, open Orient Remote, then scan the QR code.',used:'This QR code is no longer valid. Scan the one now shown on the TV.',rew:'Back 10 seconds',fwd:'Forward 10 seconds',toggle:'Play or pause',next:'Next episode',up:'Up',down:'Down',left:'Left',right:'Right',vd:'Volume down',vu:'Volume up',mute:'Mute',cd:'Previous channel',cu:'Next channel',rm:'Remove from favourites',seek:'Position'},
- ar:{wait:'جارٍ الاتصال بالتلفزيون…',search:'البحث على التلفزيون',star:'إضافة إلى المفضلة أو إزالة',list:'عرض المفضلة',favs:'المفضلة',none:'لا توجد مفضلات بعد.',back:'رجوع',home:'الرئيسية',menu:'القائمة',idle:'لا شيء قيد التشغيل',live:'مباشر',fixed:'يُضبط من التلفزيون',lost:'تعذّر العثور على التلفزيون. افتح Orient Player على التلفزيون وابقَ على نفس شبكة Wi-Fi.',scan:'افتح Orient Remote على التلفزيون ثم امسح رمز QR.',used:'لم يعد هذا الرمز صالحًا. امسح الرمز المعروض الآن على التلفزيون.',rew:'رجوع 10 ثوانٍ',fwd:'تقدم 10 ثوانٍ',toggle:'تشغيل أو إيقاف مؤقت',next:'الحلقة التالية',up:'أعلى',down:'أسفل',left:'يسار',right:'يمين',vd:'خفض الصوت',vu:'رفع الصوت',mute:'كتم الصوت',cd:'القناة السابقة',cu:'القناة التالية',rm:'إزالة من المفضلة',seek:'الموضع'}
+ fr:{wait:'Connexion à la télévision…',search:'Rechercher sur la TV',star:'Ajouter ou retirer des favoris',list:'Voir les favoris',favs:'Favoris',none:'Aucun favori pour le moment.',back:'Retour',home:'Accueil',menu:'Menu',idle:'Rien en lecture',live:'En direct',fixed:'Réglé par le téléviseur',lost:'Télévision introuvable. Ouvrez Orient Player sur la télévision et restez sur le même Wi-Fi.',scan:'Sur la télévision, ouvrez Orient Remote puis scannez le QR code.',used:'Ce QR code n’est plus valable. Scannez celui affiché maintenant sur la télévision.',ask:'Sur la télévision, choisissez « Autoriser ». Votre numéro :',no:'La connexion n’a pas été autorisée sur la télévision.',rew:'Reculer de 10 secondes',fwd:'Avancer de 10 secondes',toggle:'Lecture ou pause',next:'Épisode suivant',up:'Haut',down:'Bas',left:'Gauche',right:'Droite',vd:'Baisser le volume',vu:'Monter le volume',mute:'Couper le son',cd:'Chaîne précédente',cu:'Chaîne suivante',rm:'Retirer des favoris',seek:'Position'},
+ en:{wait:'Connecting to the TV…',search:'Search on the TV',star:'Add or remove favourite',list:'Show favourites',favs:'Favourites',none:'No favourites yet.',back:'Back',home:'Home',menu:'Menu',idle:'Nothing playing',live:'Live',fixed:'Set on the TV itself',lost:'TV not found. Open Orient Player on the TV and stay on the same Wi-Fi.',scan:'On the TV, open Orient Remote, then scan the QR code.',used:'This QR code is no longer valid. Scan the one now shown on the TV.',ask:'On the TV, choose “Allow”. Your number:',no:'The connection was not allowed on the TV.',rew:'Back 10 seconds',fwd:'Forward 10 seconds',toggle:'Play or pause',next:'Next episode',up:'Up',down:'Down',left:'Left',right:'Right',vd:'Volume down',vu:'Volume up',mute:'Mute',cd:'Previous channel',cu:'Next channel',rm:'Remove from favourites',seek:'Position'},
+ ar:{wait:'جارٍ الاتصال بالتلفزيون…',search:'البحث على التلفزيون',star:'إضافة إلى المفضلة أو إزالة',list:'عرض المفضلة',favs:'المفضلة',none:'لا توجد مفضلات بعد.',back:'رجوع',home:'الرئيسية',menu:'القائمة',idle:'لا شيء قيد التشغيل',live:'مباشر',fixed:'يُضبط من التلفزيون',lost:'تعذّر العثور على التلفزيون. افتح Orient Player على التلفزيون وابقَ على نفس شبكة Wi-Fi.',scan:'افتح Orient Remote على التلفزيون ثم امسح رمز QR.',used:'لم يعد هذا الرمز صالحًا. امسح الرمز المعروض الآن على التلفزيون.',ask:'اختر «السماح» على التلفزيون. رقمك:',no:'لم يُسمح بالاتصال على التلفزيون.',rew:'رجوع 10 ثوانٍ',fwd:'تقدم 10 ثوانٍ',toggle:'تشغيل أو إيقاف مؤقت',next:'الحلقة التالية',up:'أعلى',down:'أسفل',left:'يسار',right:'يمين',vd:'خفض الصوت',vu:'رفع الصوت',mute:'كتم الصوت',cd:'القناة السابقة',cu:'القناة التالية',rm:'إزالة من المفضلة',seek:'الموضع'}
 };
 const lang=document.documentElement.lang, t=T[lang]||T.fr, $=id=>document.getElementById(id);
 if(lang==='ar')document.documentElement.dir='rtl';
@@ -187,13 +188,30 @@ async function refresh(){
   $('level').textContent=s.volume.fixed?t.fixed:Math.round(100*s.volume.level/Math.max(1,s.volume.max))+' %';
 }
 function phoneName(){const u=navigator.userAgent;if(/iPhone/.test(u))return 'iPhone';if(/iPad/.test(u))return 'iPad';const m=/Android[^;)]*;\s*([^;)]+)/.exec(u);return m&&m[1].trim().length>1?m[1].trim():'Smartphone'}
+// Attend la réponse donnée sur la télévision ; une coupure passagère du Wi-Fi n'annule pas la demande.
+async function approved(reply){
+  $('wait').textContent=t.ask;$('number').textContent=reply.number;$('number').hidden=false;
+  try{
+    for(let i=0;i<70;i++){
+      await new Promise(done=>setTimeout(done,1000));
+      let r;try{r=await fetch('/state',{headers:{'X-Orient-Key':reply.key},cache:'no-store'})}catch(e){continue}
+      if(r.status===200)return true;
+      if(r.status===401)return false;
+    }
+    return false;
+  }finally{$('number').hidden=true;$('wait').textContent=t.wait}
+}
 (async()=>{
   const code=location.hash.slice(1);
   if(code){
     history.replaceState(null,'',location.pathname);
     try{
       const r=await fetch('/pair',{method:'POST',body:JSON.stringify({code,name:phoneName()})});
-      if(r.ok){key=(await r.json()).key;store.set(key)}
+      if(r.ok){
+        const reply=await r.json();
+        if(await approved(reply)){key=reply.key;store.set(key)}
+        else if(!key){$('wait').textContent=t.no;return}
+      }
       else if(!key){$('wait').textContent=t.used;return}
     }catch(e){if(!key){$('wait').textContent=t.lost;return}}
   }

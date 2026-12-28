@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.core.CrashReport
 import com.example.core.i18n.tr
 import android.content.Context
 import android.net.Uri
@@ -20,7 +21,7 @@ import com.example.data.local.epgKey
 import com.example.data.remote.CloudDeviceState
 import com.example.data.remote.CloudPlaylist
 import com.example.data.remote.CloudSyncResult
-import com.example.data.remote.AdminNotice
+import com.example.data.remote.AdminInbox
 import com.example.data.remote.IptvProtocolService
 import com.example.data.remote.MediaDetails
 import com.example.data.remote.ParsedPlaylistData
@@ -80,8 +81,11 @@ class OrientRepository(
         }
     }
 
-    suspend fun loadNotices(identity: DeviceIdentity): List<AdminNotice> =
-        if (SupabaseService.isConfigured()) SupabaseService.notices(identity) else emptyList()
+    suspend fun loadInbox(identity: DeviceIdentity): AdminInbox? =
+        if (SupabaseService.isConfigured()) SupabaseService.inbox(identity) else null
+
+    suspend fun sendCrash(identity: DeviceIdentity, report: CrashReport): Boolean =
+        SupabaseService.isConfigured() && SupabaseService.sendCrash(identity, report)
 
     suspend fun noticeRead(identity: DeviceIdentity, id: Long): Boolean = SupabaseService.noticeRead(identity, id)
 

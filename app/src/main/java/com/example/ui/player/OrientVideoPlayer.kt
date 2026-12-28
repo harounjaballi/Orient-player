@@ -102,6 +102,7 @@ import com.example.ui.theme.OrientElectricBlue
 import com.example.ui.theme.OrientEmerald
 import com.example.ui.theme.OrientMidnightDark
 import com.example.ui.theme.OrientTurquoise
+import com.example.ui.screens.digitOf
 import com.example.ui.viewmodel.ActivePlaybackItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -442,7 +443,8 @@ fun OrientFullscreenVideoPlayer(
             .onKeyEvent { event ->
                 if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN || showChannelMenu) return@onKeyEvent false
                 val code = event.nativeKeyEvent.keyCode
-                if (code == KeyEvent.KEYCODE_BACK) return@onKeyEvent false
+                // Les chiffres composent un numéro de chaîne, affiché par l'écran principal.
+                if (code == KeyEvent.KEYCODE_BACK || digitOf(code) != null) return@onKeyEvent false
                 showControls = true
                 keyCount++
                 when (code) {

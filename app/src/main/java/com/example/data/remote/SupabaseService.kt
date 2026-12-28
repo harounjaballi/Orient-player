@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.core.CrashReport
 import com.example.core.OldDeviceCertificates
 import com.example.core.i18n.tr
 import com.example.BuildConfig
@@ -16,6 +17,9 @@ import java.util.concurrent.TimeUnit
 
 /** Message envoyé par l'administrateur depuis le panel. */
 data class AdminNotice(val id: Long, val title: String, val body: String)
+
+/** Réponse du panel : notifications non lues, et numéro WhatsApp pour le renouvellement (vide : aucun). */
+data class AdminInbox(val notices: List<AdminNotice>, val whatsapp: String)
 
 data class CloudPlaylist(
     val id: String,
@@ -127,10 +131,31 @@ object SupabaseService {
     suspend fun deletePlaylist(identity: DeviceIdentity, cloudId: String): Boolean =
         callFunction("device_delete_playlist", deviceParams(identity).put("p_id", cloudId))?.optBoolean("ok") == true
 
-    /** Notifications du panel que cet appareil n'a pas encore fermées. */
-    suspend fun notices(identity: DeviceIdentity): List<AdminNotice> {
-        val list = callFunction("device_notices", deviceParams(identity))?.optJSONArray("notices") ?: return emptyList()
-        return (0 until list.length()).map { list.getJSONObject(it).run { AdminNotice(getLong("id"), optString("title"), optString("body")) } }
+    /** Notifications du panel que cet appareil n'a pas encore fermées. Null : pas de réponse. */
+    suspend fun inbox(identity: DeviceIdentity): AdminInbox? {
+        val answer = callFunction("device_notices", deviceParams(identity)) ?: return null
+        val list = answer.optJSONArray("notices") ?: return null
+        return AdminInbox(
+            (0 until list.length()).map { list.getJSONObject(it).run { AdminNotice(getLong("id"), optString("title"), optString("body")) } },
+            answer.optString("whatsapp")
+        )
+    }
+
+    /** Vrai aussi quand le serveur refuse le contenu : le renvoyer ne servirait à rien. */
+    suspend fun sendCrash(identity: DeviceIdentity, report: CrashReport): Boolean {
+        val answer = callFunction(
+            "device_crash",
+            deviceParams(identity).put("p_kind", report.kind).put("p_version", report.version).put("p_android", report.android)
+                .put("p_trace", report.trace).put("p_at_ms", report.atMillis)
+        ) ?: return false
+        return answer.optBoolean("ok") || answer.optString("error") == "invalid_request"
+    }
+
+    /** Temps de réponse du serveur Orient Player, ou null s'il ne répond pas. */
+    suspend fun responseMillis(identity: DeviceIdentity): Long? {
+        if (!isConfigured()) return null
+        val start = System.nanoTime()
+        return callFunction("device_notices", deviceParams(identity))?.let { (System.nanoTime() - start) / 1_000_000 }
     }
 
     suspend fun noticeRead(identity: DeviceIdentity, id: Long): Boolean =

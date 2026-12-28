@@ -32,7 +32,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import com.example.core.security.VirtualMacManager
 import com.example.data.local.DeviceEntity
@@ -307,6 +309,114 @@ class ScreensTest {
     }
 
     @Test
+    fun rangerLesBouquets() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        fun bouquets() = viewModel.liveCatalog.value.categoryCounts.map { it.first }
+        waitFor { bouquets().size == CATEGORIES.size }
+        val avant = bouquets()
+        try {
+            rule.runOnUiThread { viewModel.selectTab(OrientNavTab.SETTINGS) }
+            rule.waitForIdle()
+            capture("reglages_bouquets")
+            rule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("settings_categories"))
+            rule.onNodeWithTag("organize_LIVE").performClick()
+            waitFor { rule.onAllNodesWithTag("category_organizer").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("hide_${avant[0]}").performClick()
+            rule.onNodeWithTag("top_${avant[2]}").performClick()
+            rule.onNodeWithTag("down_${avant[1]}").performClick()
+            rule.waitForIdle()
+            captureDialog("ranger_bouquets")
+            rule.onNodeWithTag("organizer_done").performClick()
+            waitFor { bouquets().size == avant.size - 1 }
+            assertEquals(listOf(avant[2], avant[3], avant[1]), bouquets().take(3))
+            waitFor { viewModel.visibleChannels.value.none { it.category == avant[0] } }
+        } finally {
+            rule.runOnUiThread { viewModel.setCategoryLayout(com.example.ui.viewmodel.CatalogSection.LIVE, com.example.ui.viewmodel.CategoryLayout()) }
+        }
+        waitFor { bouquets() == avant }
+    }
+
+    @Test
+    fun numeroDeChaine() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.visibleChannels.value.isNotEmpty() }
+        rule.runOnUiThread { assertEquals("pas sur l'accueil", false, viewModel.typeChannelDigit(1)); viewModel.selectTab(OrientNavTab.LIVE_TV) }
+        rule.waitForIdle()
+        rule.runOnUiThread { viewModel.typeChannelDigit(0); viewModel.typeChannelDigit(3); viewModel.typeChannelDigit(7) }
+        assertEquals("Chaîne 37", viewModel.typedChannel.value?.name)
+        rule.onNodeWithTag("typed_channel").assertExists()
+        capture("numero_chaine")
+        rule.runOnUiThread { viewModel.openTypedChannel() }
+        assertEquals("Chaîne 37", viewModel.selectedChannel.value?.name)
+        assertEquals("37. Chaîne 37", viewModel.fullscreenPlayback.value?.title)
+        rule.runOnUiThread { viewModel.typeChannelDigit(9); viewModel.typeChannelDigit(9); viewModel.openTypedChannel() }
+        assertEquals("numéro inconnu : rien ne change", "Chaîne 37", viewModel.selectedChannel.value?.name)
+        rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(0L, 0L) }
+    }
+
+    @Test
+    fun demarrerSurLaDerniereChaine() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.visibleChannels.value.isNotEmpty() }
+        val chaine = viewModel.visibleChannels.value.first { it.name == "Chaîne 12" }
+        runBlocking { OrientDatabase.getInstance(rule.activity).orientDao().markChannelWatched(chaine.id, System.currentTimeMillis()) }
+        waitFor { viewModel.visibleChannels.value.any { it.lastWatchedMillis > 0L } }
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.HOME_HUB); viewModel.openLastChannel() }
+        assertEquals("éteint par défaut", null, viewModel.fullscreenPlayback.value)
+        try {
+            rule.runOnUiThread { viewModel.setStartOnLastChannel(true); viewModel.openLastChannel() }
+            waitFor { viewModel.fullscreenPlayback.value?.title == "12. Chaîne 12" }
+            // L'app se ferme avant 10 secondes : la fois suivante, elle reste sur l'accueil.
+            rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(0L, 0L); viewModel.selectTab(OrientNavTab.HOME_HUB); viewModel.openLastChannel() }
+            rule.waitForIdle()
+            assertEquals(null, viewModel.fullscreenPlayback.value)
+        } finally {
+            rule.runOnUiThread { viewModel.setStartOnLastChannel(false) }
+        }
+    }
+
+    @Test
+    fun rappelDeFinAbonnement() {
+        var ferme = 0
+        fun ouvrir(numero: String, jours: Int) {
+            rule.runOnUiThread {
+                rule.activity.setContent { OrientPlayerTheme { com.example.ui.screens.RenewalDialog(com.example.core.Renewal(jours, false, "k"), numero, "00:1A:79:00:00:01") { ferme++ } } }
+            }
+            waitFor { rule.onAllNodesWithTag("renewal_dialog").fetchSemanticsNodes().isNotEmpty() }
+        }
+        ouvrir("21620123456", 3)
+        rule.onNodeWithText("Votre abonnement se termine dans 3 jours").assertExists()
+        rule.onNodeWithTag("renewal_qr").assertExists()
+        captureDialog("rappel_whatsapp")
+        rule.onNodeWithTag("renewal_close").performClick()
+        assertEquals(1, ferme)
+        ouvrir("", 1)
+        waitFor { rule.onAllNodesWithTag("renewal_qr").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun diagnosticComplet() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        rule.runOnUiThread { viewModel.selectTab(OrientNavTab.SETTINGS) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("settings_diagnostic"))
+        rule.onNodeWithTag("settings_diagnostic").performClick()
+        waitFor(90_000) { rule.onAllNodesWithText("Mesure en cours…").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("diagnostic_dialog").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Connexion refusée par le serveur").assertExists()
+        captureDialog("diagnostic")
+        rule.onNodeWithTag("diagnostic_close").performClick()
+        waitFor { rule.onAllNodesWithTag("diagnostic_dialog").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
     fun telecommandeSurLeTelephone() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
@@ -575,6 +685,17 @@ class ScreensTest {
         val file = File("build/captures/$name.png").apply { parentFile?.mkdirs() }
         rule.runOnUiThread {
             val view = rule.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        }
+    }
+
+    /** Une fenêtre a sa propre vue, au-dessus de celle de l'activité. */
+    private fun captureDialog(name: String) {
+        val file = File("build/captures/$name.png").apply { parentFile?.mkdirs() }
+        rule.runOnUiThread {
+            val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }

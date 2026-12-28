@@ -48,6 +48,7 @@ class OrientRemote(private val context: Context, private val model: OrientViewMo
 
     fun closePairing() {
         pairing.cancelCode()
+        pairing.refuse()
         address = null
         if (pairing.phones.isEmpty()) server.stop()
     }

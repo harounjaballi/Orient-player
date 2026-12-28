@@ -12,16 +12,25 @@ import java.security.SecureRandom
 
 /**
  * Téléphones autorisés. Le QR code contient un code secret à usage unique, valable quelques minutes ;
- * le téléphone reçoit en échange sa propre clé. La télévision ne garde que l'empreinte de cette clé.
+ * le téléphone reçoit en échange sa propre clé, qui ne marche qu'après l'accord donné sur la télévision.
+ * La télévision ne garde que l'empreinte de cette clé.
  */
 class RemotePairing(context: Context) {
     data class Phone(val hash: String, val name: String)
+
+    /** Téléphone qui attend l'accord. [number] est affiché des deux côtés, pour reconnaître le bon appareil. */
+    data class Request(val phone: Phone, val number: Int)
+
+    class Reply(val key: String, val number: Int)
 
     private val prefs = context.getSharedPreferences("orient_remote", Context.MODE_PRIVATE)
     private var code = ""
     private var codeExpiresAt = 0L
 
     var phones by mutableStateOf(read())
+        private set
+
+    var request by mutableStateOf<Request?>(null)
         private set
 
     /** Nouveau code pour le QR ; l'ancien ne marche plus. */
@@ -37,16 +46,33 @@ class RemotePairing(context: Context) {
         code = ""
     }
 
-    /** Clé du téléphone, ou null si le code est faux, déjà utilisé ou périmé. */
+    /** Demande de connexion : null si le code est faux, déjà utilisé ou périmé. */
     @Synchronized
-    fun accept(given: String, name: String, now: Long = System.currentTimeMillis()): String? {
+    fun ask(given: String, name: String, now: Long = System.currentTimeMillis()): Reply? {
         if (code.isEmpty() || now > codeExpiresAt || !same(given, code)) return null
         code = ""
         val key = randomText()
         val cleanName = name.filter { it.isLetterOrDigit() || it in " -_.()" }.trim().take(30).ifEmpty { "Smartphone" }
-        save((phones + Phone(hash(key), cleanName)).takeLast(MAX_PHONES))
-        return key
+        val number = 10 + SecureRandom().nextInt(90)
+        request = Request(Phone(hash(key), cleanName), number)
+        return Reply(key, number)
     }
+
+    /** « Autoriser » sur la télévision. [asked] est la demande affichée : une autre n'est jamais acceptée à sa place. */
+    @Synchronized
+    fun approve(asked: Request) {
+        if (request != asked) return
+        save((phones + asked.phone).takeLast(MAX_PHONES))
+        request = null
+    }
+
+    /** « Refuser », ou aucune réponse. */
+    @Synchronized
+    fun refuse() {
+        request = null
+    }
+
+    fun isWaiting(key: String): Boolean = request?.let { same(it.phone.hash, hash(key)) } == true
 
     fun isAllowed(key: String): Boolean {
         if (key.isEmpty()) return false

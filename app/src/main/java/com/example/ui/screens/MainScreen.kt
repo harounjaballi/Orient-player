@@ -89,6 +89,8 @@ import com.example.R
 import com.example.remote.OrientRemote
 import androidx.compose.material.icons.filled.PhoneAndroid
 import com.example.BuildConfig
+import com.example.core.UpdateState
+import com.example.ui.viewmodel.CatalogSection
 import com.example.data.local.DeviceStatus
 import com.example.ui.player.OrientFullscreenVideoPlayer
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -112,13 +114,30 @@ fun OrientMainScreen(viewModel: OrientViewModel, remote: OrientRemote) {
     val notices by viewModel.notices.collectAsStateWithLifecycle()
     val update by viewModel.update.collectAsStateWithLifecycle()
     val playback by viewModel.fullscreenPlayback.collectAsStateWithLifecycle()
-    Box(modifier = Modifier.fillMaxSize()) {
+    val renewal by viewModel.renewal.collectAsStateWithLifecycle()
+    val whatsapp by viewModel.whatsapp.collectAsStateWithLifecycle()
+    val identity by viewModel.deviceIdentity.collectAsStateWithLifecycle()
+    val typedChannel by viewModel.typedChannel.collectAsStateWithLifecycle()
+    val showActivation by viewModel.showActivation.collectAsStateWithLifecycle()
+    val isContentReady by viewModel.isContentReady.collectAsStateWithLifecycle()
+    Box(
+        modifier = Modifier.fillMaxSize().channelNumberKeys(
+            isTyping = typedChannel != null, onDigit = { viewModel.typeChannelDigit(it) },
+            onConfirm = { viewModel.openTypedChannel() }, onCancel = { viewModel.cancelTypedChannel() }
+        )
+    ) {
         MainContent(viewModel, remote)
+        typedChannel?.let { TypedChannelCard(it, Modifier.align(Alignment.TopEnd)) }
         // Jamais pendant une vidéo.
         if (playback == null) UpdateDialog(
             update, onDownload = { viewModel.downloadUpdate(it) }, onInstall = { viewModel.installUpdate(it) },
             onOpenPermission = { viewModel.openUpdatePermission() }, onDismiss = { viewModel.dismissUpdate() }
         )
+        // Une seule fenêtre à la fois : la mise à jour et les messages passent avant.
+        val updateIsSilent = update is UpdateState.None || update is UpdateState.Checking || update is UpdateState.UpToDate || update is UpdateState.CheckFailed
+        if (playback == null && showActivation == false && isContentReady && notices.isEmpty() && updateIsSilent) renewal?.let { due ->
+            RenewalDialog(due, whatsapp, identity.virtualMac, onDismiss = { viewModel.closeRenewal(due) })
+        }
         AdminNoticeHost(notices, isPlaying = playback != null, onClose = { viewModel.closeNotice(it) })
     }
 }
@@ -184,6 +203,10 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
     var showPlaylistChooser by rememberSaveable { mutableStateOf(false) }
     var showAddPlaylist by rememberSaveable { mutableStateOf(false) }
 
+    var organizedSection by rememberSaveable { mutableStateOf<CatalogSection?>(null) }
+    var showDiagnostic by rememberSaveable { mutableStateOf(false) }
+    val startOnLastChannel by viewModel.startOnLastChannel.collectAsStateWithLifecycle()
+
     var favoriteSection by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(currentTab) {
@@ -241,6 +264,24 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
         ) }
         return
     }
+
+    organizedSection?.let { section ->
+        CategoryOrganizer(
+            section = section,
+            serverCategories = when (section) {
+                CatalogSection.LIVE -> liveCatalog.serverCategories
+                CatalogSection.MOVIES -> movieCatalog.serverCategories
+                CatalogSection.SERIES -> seriesCatalog.serverCategories
+            },
+            layout = viewModel.categoryLayout(section).value,
+            onSave = { viewModel.setCategoryLayout(section, it) },
+            onDismiss = { organizedSection = null }
+        )
+    }
+    if (showDiagnostic) DiagnosticDialog(
+        identity, if (activePlaylist == null) playlists else listOf(activePlaylist),
+        hasNewerVersion = { viewModel.hasNewerVersion() }, onDismiss = { showDiagnostic = false }
+    )
 
     // Ces écrans ont leur propre barre du haut et leur propre barre de commandes (OrientFrame).
     val hasOwnFrame = currentTab in setOf(
@@ -472,6 +513,10 @@ private fun MainContent(viewModel: OrientViewModel, remote: OrientRemote) {
                 OrientNavTab.SETTINGS -> SettingsScreen(
                     update = update,
                     onCheckUpdate = { viewModel.checkForUpdate() },
+                    startOnLastChannel = startOnLastChannel,
+                    onToggleStartOnLast = { viewModel.setStartOnLastChannel(it) },
+                    onOrganize = { organizedSection = it },
+                    onDiagnostic = { showDiagnostic = true },
                     identity = identity,
                     currentLanguage = language,
                     currentTheme = themeStyle,
