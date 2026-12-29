@@ -2,11 +2,11 @@ import type { Playlist } from './server.ts'
 import { download, HttpError } from './net.ts'
 import { inOrder, type Episode, type Title } from './titles.ts'
 
-export type Channel = { key: string; num: number; name: string; category: string; logo: string; urls: string[]; streamId: string }
+export type Channel = { key: string; num: number; name: string; category: string; logo: string; urls: string[]; streamId: string; adult: boolean; kind?: 'radio' }
 /** titles et episodes : films et séries trouvés dans un fichier M3U. Un serveur Xtream les donne à part, quand on les demande. */
 export type Catalog = { channels: Channel[]; categories: { name: string; count: number }[]; account: Xtream | null; titles: Title[]; episodes: { [key: string]: Episode[] } }
 export const NO_CATALOG: Catalog = { channels: [], categories: [], account: null, titles: [], episodes: {} }
-export type Program = { title: string; start: number; end: number }
+export type Program = { title: string; text: string; start: number; end: number }
 export type Xtream = { server: string; username: string; password: string }
 
 /** Raison d'un échec, à traduire à l'affichage. */
@@ -14,7 +14,8 @@ export class CatalogError extends Error {
   constructor(readonly text: string) { super(text); Object.setPrototypeOf(this, CatalogError.prototype) }
 }
 
-export const ADULT = /(?:\badult|xxx|\+\s?18|\b18\s?\+|\bporn|للكبار)/i
+const ADULT = /(?:\badult|xxx|\+\s?18|\b18\s?\+|\bporn|للكبار)/i
+export const isAdult = (category: string, name: string) => ADULT.test(category) || ADULT.test(name)
 
 export function xtreamOf(playlist: Playlist): Xtream | null {
   if (playlist.protocol === 'XTREAM') {
@@ -56,7 +57,7 @@ async function loadXtream(account: Xtream): Promise<Catalog> {
     const id = String(stream.stream_id)
     channels.push({
       key: 'x' + id, num: Number(stream.num) || channels.length + 1, name: String(stream.name || ''), category: names[stream.category_id] || 'Autres',
-      logo: String(stream.stream_icon || ''), urls: [path + id + '.m3u8', path + id + '.ts'], streamId: id
+      logo: String(stream.stream_icon || ''), urls: [path + id + '.m3u8', path + id + '.ts'], streamId: id, adult: String(stream.is_adult) === '1'
     })
   }
   return arrange(channels, order, account)
@@ -85,19 +86,20 @@ export function parseM3u(text: string): { channels: Channel[]; titles: Title[]; 
     if (/\/(?:movie|series)\//i.test(line) || /\.(?:mp4|mkv|avi)(?:\?|$)/i.test(line)) {
       const part = /^(.*?)[\s\-_.]*S(\d{1,2})\s*E(\d{1,4})/i.exec(name)
       const key = part ? 'n' + category + '/' + part[1] : 'm' + line
-      const title: Title = { key, kind: part ? 'series' : 'movie', id: '', name: part ? part[1] : name, category, poster: logo, rating: 0, year: Number((/\b(?:19|20)\d\d\b/.exec(name) || [])[0]) || 0, added: 0, url: part ? '' : line }
+      const title: Title = { key, kind: part ? 'series' : 'movie', id: '', name: part ? part[1] : name, category, poster: logo, rating: 0, year: Number((/\b(?:19|20)\d\d\b/.exec(name) || [])[0]) || 0, added: 0, url: part ? '' : line, adult: isAdult(category, name) }
       if (!part || !episodes[key]) titles.push(title)
       if (part) (episodes[key] = episodes[key] || []).push({ id: line, season: Number(part[2]), number: Number(part[3]), name, url: line, minutes: 0 })
       continue
     }
-    channels.push({ key: 'm' + line, num: Number(attribute('tvg-chno')) || channels.length + 1, name, category, logo, urls: [line], streamId: '' })
+    channels.push({ key: 'm' + line, num: Number(attribute('tvg-chno')) || channels.length + 1, name, category, logo, urls: [line], streamId: '', adult: false })
   }
   for (const key of Object.keys(episodes)) inOrder(episodes[key])
   return { channels, titles, episodes }
 }
 
 function arrange(all: Channel[], order: string[], account: Xtream | null): Catalog {
-  const channels = all.filter((channel) => !ADULT.test(channel.category) && !ADULT.test(channel.name))
+  const channels = all
+  for (const channel of channels) channel.adult = channel.adult || isAdult(channel.category, channel.name)
   const counts: { [name: string]: number } = Object.create(null)
   const seen: string[] = []
   for (const channel of channels) {
@@ -134,16 +136,29 @@ export async function loadCatalog(playlist: Playlist): Promise<Catalog> {
   }
 }
 
+/** Connexions en cours et permises, par exemple « 1/2 ». Vide pour un simple fichier. */
+export async function connections(playlist: Playlist): Promise<string> {
+  try {
+    const account = xtreamOf(playlist)
+    if (!account) { await download(playlist.server_url.trim(), 60_000); return '' }
+    const user = (await api(account, '')).user_info || {}
+    return Number(user.max_connections) ? `${Number(user.active_cons) || 0}/${user.max_connections}` : ''
+  } catch (error) {
+    if (error instanceof HttpError) throw new CatalogError(error.status === 0 ? 'Le serveur de la playlist ne répond pas' : 'Le serveur de la playlist a refusé la demande')
+    throw error
+  }
+}
+
 const decode = (text: string) => { try { return decodeURIComponent(escape(atob(text))) } catch { return '' } }
 
 /** Programme en cours et suivants, quand le serveur les donne. */
-export async function loadPrograms(account: Xtream | null, channel: Channel): Promise<Program[]> {
+export async function loadPrograms(account: Xtream | null, channel: Channel, limit = 4): Promise<Program[]> {
   const id = channel.streamId || (/\/(\d+)(?:\.\w+)?$/.exec(channel.urls[0]) || [])[1]
   if (!account || !id) return []
   try {
-    const answer = await api(account, 'get_short_epg', `&stream_id=${id}&limit=4`)
+    const answer = await api(account, 'get_short_epg', `&stream_id=${id}&limit=${limit}`)
     return (answer.epg_listings || [])
-      .map((item: any) => ({ title: decode(item.title), start: Number(item.start_timestamp) * 1000, end: Number(item.stop_timestamp) * 1000 }))
+      .map((item: any) => ({ title: decode(item.title), text: decode(item.description || ''), start: Number(item.start_timestamp) * 1000, end: Number(item.stop_timestamp) * 1000 }))
       .filter((item: Program) => item.title && item.end > Date.now())
   } catch {
     return []

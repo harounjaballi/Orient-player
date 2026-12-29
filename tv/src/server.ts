@@ -54,4 +54,7 @@ export async function inbox(identity: Identity): Promise<{ notices: Notice[]; wh
   }
 }
 
+/** Rapport d'erreur pour le panel admin. Rien d'autre que le texte de l'erreur n'est envoyé. */
+export const reportCrash = (identity: Identity, version: string, trace: string) => call('device_crash', { ...proof(identity), p_kind: 'CRASH', p_version: 'TV ' + version, p_android: modelName(), p_trace: trace.slice(0, 4000), p_at_ms: Date.now() }).catch(() => null)
+
 export const markRead = (identity: Identity, id: number) => call('device_notice_read', { ...proof(identity), p_id: id }).catch(() => null)

@@ -27,7 +27,9 @@ export class List<T> {
   constructor(
     private readonly shown: number, private readonly rowRem: number, private readonly className: string,
     private readonly draw: (row: HTMLElement, item: T, index: number) => void,
-    private readonly onPick: (item: T) => void, private readonly onHover: () => void
+    private readonly onPick: (item: T) => void, private readonly onHover: () => void,
+    /** La première et la dernière ligne restent toujours visibles (« Toutes » et « Favoris »). */
+    private readonly hasFixedEnds = false
   ) {
     this.element.style.height = shown * rowRem + 'rem'
     this.element.appendChild(this.bar)
@@ -49,8 +51,9 @@ export class List<T> {
     const next = Math.max(0, Math.min(this.index + by, this.items.length - 1))
     if (next === this.index) return false
     this.index = next
-    if (next < this.top) this.top = next
-    if (next >= this.top + this.shown) this.top = next - this.shown + 1
+    const edge = this.hasFixedEnds ? 1 : 0
+    if (next < this.top + edge) this.top = this.clampTop(next - edge)
+    if (next >= this.top + this.shown - edge) this.top = this.clampTop(next - this.shown + 1 + edge)
     this.render()
     return true
   }
@@ -67,9 +70,15 @@ export class List<T> {
 
   private clampTop(top: number) { return Math.max(0, Math.min(top, this.items.length - this.shown)) }
 
+  private indexAt(slot: number) {
+    if (!this.hasFixedEnds || slot === 0) return slot === 0 && this.hasFixedEnds ? 0 : this.top + slot
+    const last = this.items.length - 1
+    return slot === this.shown - 1 ? last : this.top + slot < last ? this.top + slot : -1
+  }
+
   render() {
     for (let slot = 0; slot < this.shown; slot++) {
-      const index = this.top + slot
+      const index = this.indexAt(slot)
       const item = this.items[index]
       let row = this.rows[slot]
       if (item === undefined) { if (row) row.style.display = 'none'; continue }
@@ -78,7 +87,7 @@ export class List<T> {
         row.style.top = slot * this.rowRem + 'rem'
         row.style.height = this.rowRem + 'rem'
         row.addEventListener('click', () => {
-          this.index = this.top + slot
+          this.index = this.indexAt(slot)
           this.onHover()
           this.render()
           const picked = this.item
@@ -104,7 +113,7 @@ export class Buttons {
   readonly element: HTMLElement
   private readonly buttons: HTMLElement[]
   index = 0
-  constructor(labels: string[], private readonly onPick: (index: number) => void, className = '') {
+  constructor(labels: (string | HTMLElement)[], private readonly onPick: (index: number) => void, className = '') {
     this.buttons = labels.map((label, index) => {
       const button = el('div', 'button', label)
       button.addEventListener('click', () => { this.index = index; this.render(true); onPick(index) })

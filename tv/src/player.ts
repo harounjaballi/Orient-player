@@ -1,9 +1,37 @@
 import type { Channel } from './catalog.ts'
 import { needsRelay, relayed } from './net.ts'
+import { isInLanguage, options } from './options.ts'
 import { keepScreenOn, platform } from './platform.ts'
 
 declare const webapis: any
 type Events = { onPlaying: () => void; onError: () => void; onEnded?: () => void }
+export type Track = { kind: 'audio' | 'text'; id: number; label: string; on: boolean }
+
+/** Place de la vidéo, en unités de l'écran (19,2 sur 10,8). Null : plein écran. */
+export type Box = { x: number; y: number; width: number; height: number }
+let box: Box | null = null
+export function placeVideo(holder: HTMLElement, next: Box | null) {
+  box = next
+  const style = holder.style
+  style.left = next ? next.x + 'rem' : '0'
+  style.top = next ? next.y + 'rem' : '0'
+  style.width = next ? next.width + 'rem' : '100%'
+  style.height = next ? next.height + 'rem' : '100%'
+  if (platform === 'tizen') { try { sendBox() } catch { /* aucune vidéo ouverte */ } }
+}
+// Samsung compte toujours en 1920 sur 1080, quelle que soit la télé.
+const sendBox = () => box ? webapis.avplay.setDisplayRect(Math.round(box.x * 100), Math.round(box.y * 100), Math.round(box.width * 100), Math.round(box.height * 100)) : webapis.avplay.setDisplayRect(0, 0, 1920, 1080)
+
+/** Sous-titres de Samsung : la télé donne le texte, l'application l'affiche. */
+const subtitle = document.createElement('div')
+subtitle.className = 'subtitle'
+let subtitleTimer = 0
+function showSubtitle(text: string, ms: number) {
+  clearTimeout(subtitleTimer)
+  subtitle.textContent = text.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')
+  if (!subtitle.parentNode) document.body.appendChild(subtitle)
+  subtitleTimer = window.setTimeout(() => { subtitle.textContent = '' }, ms || 4000)
+}
 interface Engine {
   start(url: string, events: Events): void
   stop(): void
@@ -13,21 +41,26 @@ interface Engine {
   seek(seconds: number): void
   pause(): void
   resume(): void
+  tracks(): Track[]
+  /** Null : plus de sous-titres. */
+  choose(kind: 'audio' | 'text', id: number | null): void
 }
 
 /** Lecteur de Samsung : il lit le HLS et le MPEG-TS avec la puce de la télé, derrière la page. */
 class SamsungEngine implements Engine {
   private time = 0
   private open = false
+  private text: number | null = null
   start(url: string, events: Events) {
     const player = webapis.avplay
     try {
       player.open(url)
       this.open = true
-      player.setDisplayRect(0, 0, 1920, 1080)
+      sendBox()
       player.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX')
       player.setListener({
         oncurrentplaytime: (ms: number) => { this.time = ms / 1000 },
+        onsubtitlechange: (ms: string, text: string) => { if (this.open && this.text !== null) showSubtitle(String(text || ''), Number(ms)) },
         onerror: () => { if (this.open) events.onError() },
         onstreamcompleted: () => { if (this.open) (events.onEnded || events.onError)() }
       })
@@ -39,6 +72,7 @@ class SamsungEngine implements Engine {
   }
   stop() {
     this.open = false
+    showSubtitle('', 1)
     try { webapis.avplay.stop() } catch { /* pas encore lancé */ }
     try { webapis.avplay.close() } catch { /* déjà fermé */ }
   }
@@ -47,6 +81,22 @@ class SamsungEngine implements Engine {
   seek(seconds: number) { try { webapis.avplay.seekTo(Math.round(seconds * 1000)); this.time = seconds } catch { /* le film continue où il en est */ } }
   pause() { try { webapis.avplay.pause() } catch { /* pas en lecture */ } }
   resume() { try { webapis.avplay.play() } catch { /* déjà en lecture */ } }
+  tracks(): Track[] {
+    try {
+      const current: number[] = webapis.avplay.getCurrentStreamInfo().map((item: any) => Number(item.index))
+      return webapis.avplay.getTotalTrackInfo().filter((item: any) => item.type === 'AUDIO' || item.type === 'TEXT').map((item: any): Track => {
+        let extra: any = {}
+        try { extra = JSON.parse(item.extra_info) } catch { /* pas de détails */ }
+        const isText = item.type === 'TEXT'
+        return { kind: isText ? 'text' : 'audio', id: Number(item.index), label: String(extra.language || extra.track_lang || '').trim(), on: isText ? this.text === Number(item.index) : current.indexOf(Number(item.index)) >= 0 }
+      })
+    } catch { return [] }
+  }
+  choose(kind: 'audio' | 'text', id: number | null) {
+    if (kind === 'text') this.text = id
+    if (id === null) return showSubtitle('', 1)
+    try { webapis.avplay.setSelectTrack(kind === 'text' ? 'TEXT' : 'AUDIO', id) } catch { /* piste refusée par la télé */ }
+  }
 }
 
 function script(name: string): Promise<void> {
@@ -63,7 +113,8 @@ function script(name: string): Promise<void> {
 class VideoEngine implements Engine {
   private video: HTMLVideoElement | null = null
   private library: { destroy(): void } | null = null
-  constructor(private readonly kind: 'native' | 'hls' | 'mpegts', private readonly holder: HTMLElement) {}
+  private hls: any = null
+  constructor(private readonly kind: 'native' | 'audio' | 'hls' | 'mpegts', private readonly holder: HTMLElement) {}
 
   async start(url: string, events: Events) {
     const video = document.createElement('video')
@@ -76,10 +127,10 @@ class VideoEngine implements Engine {
     video.addEventListener('error', () => { if (alive()) events.onError() })
     const w = window as any
     try {
-      if (this.kind === 'native') {
+      if (this.kind === 'native' || this.kind === 'audio') {
         const source = document.createElement('source')
         source.src = url
-        const type = /\.m3u8(?:\?|$)/i.test(url) ? 'application/vnd.apple.mpegurl' : /\.(?:mp4|m4v)(?:\?|$)/i.test(url) ? 'video/mp4' : /\.(?:mkv|avi|mov|webm)(?:\?|$)/i.test(url) ? '' : 'video/mp2t'
+        const type = this.kind === 'audio' ? '' : /\.m3u8(?:\?|$)/i.test(url) ? 'application/vnd.apple.mpegurl' : /\.(?:mp4|m4v)(?:\?|$)/i.test(url) ? 'video/mp4' : /\.(?:mkv|avi|mov|webm)(?:\?|$)/i.test(url) ? '' : 'video/mp2t'
         if (type) source.type = type
         source.onerror = () => { if (alive()) events.onError() }
         video.appendChild(source)
@@ -88,7 +139,8 @@ class VideoEngine implements Engine {
         if (!alive()) return
         if (!w.Hls.isSupported()) throw new Error('hls')
         const hls = new w.Hls({ maxBufferLength: 20, backBufferLength: 10, manifestLoadingMaxRetry: 1 })
-        this.library = hls
+        this.library = this.hls = hls
+        hls.subtitleDisplay = false
         hls.on(w.Hls.Events.ERROR, (_: unknown, data: { fatal: boolean }) => { if (data.fatal && alive()) events.onError() })
         hls.loadSource(url)
         hls.attachMedia(video)
@@ -112,7 +164,7 @@ class VideoEngine implements Engine {
   stop() {
     const video = this.video
     this.video = null
-    if (this.library) { try { this.library.destroy() } catch { /* déjà détruit */ } this.library = null }
+    if (this.library) { try { this.library.destroy() } catch { /* déjà détruit */ } this.library = this.hls = null }
     if (!video) return
     // Vider la source rend le décodeur : une télé n'en a souvent qu'un.
     try { video.pause() } catch { /* rien */ }
@@ -126,6 +178,38 @@ class VideoEngine implements Engine {
   seek(seconds: number) { if (this.video) this.video.currentTime = seconds }
   pause() { if (this.video) this.video.pause() }
   resume() { if (this.video) { const playing = this.video.play(); if (playing) playing.catch(() => null) } }
+  tracks(): Track[] {
+    if (!this.video) return []
+    if (this.hls) return [
+      ...this.hls.audioTracks.map((item: any, id: number): Track => ({ kind: 'audio', id, label: `${item.name || ''} ${item.lang || ''}`.trim(), on: id === this.hls.audioTrack })),
+      ...this.hls.subtitleTracks.map((item: any, id: number): Track => ({ kind: 'text', id, label: `${item.name || ''} ${item.lang || ''}`.trim(), on: this.hls.subtitleDisplay && id === this.hls.subtitleTrack }))
+    ]
+    const list: Track[] = []
+    const audio = (this.video as any).audioTracks, text = this.video.textTracks
+    for (let id = 0; audio && id < audio.length; id++) list.push({ kind: 'audio', id, label: `${audio[id].label || ''} ${audio[id].language || ''}`.trim(), on: !!audio[id].enabled })
+    for (let id = 0; text && id < text.length; id++) if (text[id].kind !== 'metadata') list.push({ kind: 'text', id, label: `${text[id].label || ''} ${text[id].language || ''}`.trim(), on: text[id].mode === 'showing' })
+    return list
+  }
+  choose(kind: 'audio' | 'text', id: number | null) {
+    if (!this.video) return
+    if (this.hls) {
+      if (kind === 'audio') { if (id !== null) this.hls.audioTrack = id } else { this.hls.subtitleTrack = id === null ? -1 : id; this.hls.subtitleDisplay = id !== null }
+      return
+    }
+    const audio = (this.video as any).audioTracks, text = this.video.textTracks
+    if (kind === 'audio') for (let at = 0; audio && at < audio.length; at++) audio[at].enabled = at === id
+    else for (let at = 0; text && at < text.length; at++) text[at].mode = at === id ? 'showing' : 'disabled'
+  }
+}
+
+/** Choisit la langue du son et des sous-titres demandée dans les réglages, quand la vidéo la propose. */
+function choosePreferred(engine: Engine) {
+  const tracks = engine.tracks()
+  const find = (kind: 'audio' | 'text', code: string) => tracks.filter((track) => track.kind === kind && isInLanguage(code, track.label))[0]
+  const audio = options.audio && find('audio', options.audio), text = options.subtitles && find('text', options.subtitles)
+  if (audio && !audio.on) engine.choose('audio', audio.id)
+  if (text) engine.choose('text', text.id)
+  else if (tracks.some((track) => track.kind === 'text' && track.on)) engine.choose('text', null)
 }
 
 type Attempt = { engine: () => Engine; url: string }
@@ -157,6 +241,9 @@ export class LivePlayer {
     this.launch('loading')
   }
 
+  tracks() { return this.engine ? this.engine.tracks() : [] }
+  choose(kind: 'audio' | 'text', id: number | null) { if (this.engine) this.engine.choose(kind, id) }
+
   stop() {
     clearTimeout(this.timer)
     clearInterval(this.watch)
@@ -175,7 +262,8 @@ export class LivePlayer {
   private waysToPlay(channel: Channel): Attempt[] {
     if (platform === 'tizen') return channel.urls.slice().reverse().map((url) => ({ url, engine: () => new SamsungEngine() }))
     const ways: Attempt[] = []
-    const add = (kind: 'native' | 'hls' | 'mpegts', url: string) => ways.push({ url, engine: () => new VideoEngine(kind, this.holder) })
+    const add = (kind: 'native' | 'audio' | 'hls' | 'mpegts', url: string) => ways.push({ url, engine: () => new VideoEngine(kind, this.holder) })
+    if (channel.kind === 'radio' && !/\.m3u8(?:\?|$)/i.test(channel.urls[0])) { add('audio', channel.urls[0]); return ways }
     for (const url of channel.urls) {
       const other = relayed(url)
       const playlist = /\.m3u8(?:\?|$)/i.test(url)
@@ -206,6 +294,7 @@ export class LivePlayer {
         clearTimeout(this.timer)
         this.hasPlayed = true
         this.set('playing')
+        setTimeout(() => { if (this.engine === engine) choosePreferred(engine) }, 800)
         clearInterval(this.watch)
         let last = -1, since = Date.now()
         this.watch = window.setInterval(() => {
@@ -273,6 +362,8 @@ export class FilmPlayer {
     if (this.state !== 'idle') keepScreenOn(false)
     this.set('idle')
   }
+  tracks() { return this.engine ? this.engine.tracks() : [] }
+  choose(kind: 'audio' | 'text', id: number | null) { if (this.engine) this.engine.choose(kind, id) }
   toggle() {
     if (!this.engine) return
     if (this.state === 'playing') { this.engine.pause(); keepScreenOn(false); this.set('paused') }
@@ -328,6 +419,7 @@ export class FilmPlayer {
         clearTimeout(this.timer)
         if (from > 1) engine.seek(from)
         this.set('playing')
+        setTimeout(() => { if (this.engine === engine) choosePreferred(engine) }, 800)
         let last = -1, since = Date.now()
         this.watch = window.setInterval(() => {
           const now = engine.position()
