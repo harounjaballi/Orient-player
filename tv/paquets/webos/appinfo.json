@@ -1,0 +1,14 @@
+{
+  "id": "app.orientplayer.tv",
+  "version": "VERSION",
+  "vendor": "Orient Player",
+  "type": "web",
+  "main": "index.html",
+  "title": "Orient Player",
+  "icon": "icon.png",
+  "largeIcon": "icon130.png",
+  "bgColor": "#10131f",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "requiredACG": ["deviceinfo.query"]
+}
