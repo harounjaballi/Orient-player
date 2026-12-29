@@ -24,8 +24,10 @@ test('même calcul que sur Android (IdentityTest.kt)', async () => {
 
 test('lecture d’une liste M3U', async () => {
   const { parseM3u, xtreamOf } = await load('catalog.ts')
-  const channels = parseM3u('#EXTM3U\r\n#EXTINF:-1 tvg-logo="http://l/1.png" group-title="Sport, HD",Match 1, le direct\r\nhttp://s/1.ts\r\n#EXTINF:-1 group-title="Films",Un film\nhttp://s/movie/u/p/2.mkv\n#EXTVLCOPT:x\n#EXTINF:-1,Sans groupe\nhttp://s/3.m3u8')
+  const { channels, titles, episodes } = parseM3u('#EXTM3U\r\n#EXTINF:-1 tvg-logo="http://l/1.png" group-title="Sport, HD",Match 1, le direct\r\nhttp://s/1.ts\r\n#EXTINF:-1 group-title="Films",Un film\nhttp://s/movie/u/p/2.mkv\n#EXTINF:-1 group-title="Séries",Ma série S01 E02\nhttp://s/series/u/p/9.mp4\n#EXTINF:-1 group-title="Séries",Ma série S01 E01\nhttp://s/series/u/p/8.mp4\n#EXTVLCOPT:x\n#EXTINF:-1,Sans groupe\nhttp://s/3.m3u8')
   assert.deepEqual(channels.map((c) => [c.name, c.category, c.logo, c.urls[0]]), [['Match 1, le direct', 'Sport, HD', 'http://l/1.png', 'http://s/1.ts'], ['Sans groupe', 'Autres', '', 'http://s/3.m3u8']])
+  assert.deepEqual(titles.map((item) => [item.kind, item.name, item.url]), [['movie', 'Un film', 'http://s/movie/u/p/2.mkv'], ['series', 'Ma série', '']])
+  assert.deepEqual(episodes[titles[1].key].map((item) => item.number), [1, 2])
   assert.deepEqual(xtreamOf({ protocol: 'M3U', server_url: 'http://s.tv:80/get.php?username=jean&password=a%26b&type=m3u_plus' }), { server: 'http://s.tv:80', username: 'jean', password: 'a&b' })
   assert.equal(xtreamOf({ protocol: 'M3U', server_url: 'http://s.tv/liste.m3u' }), null)
   assert.equal(xtreamOf({ protocol: 'XTREAM', server_url: 's.tv:8080/', username: 'u', password: 'p' }).server, 'http://s.tv:8080')

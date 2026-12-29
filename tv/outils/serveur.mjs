@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const folder = [path.join(here, 'vidaa'), path.join(here, '../dist/vidaa')].find((item) => existsSync(item))
 if (!folder) { console.error('Dossier « vidaa » introuvable : placez ce fichier à côté de lui.'); process.exit(1) }
 const port = Number(process.argv[2]) || 8080
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ttf': 'font/ttf' }
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ttf': 'font/ttf', '.webp': 'image/webp' }
 
 const relayPath = (address, base) => {
   const next = new URL(address, base)

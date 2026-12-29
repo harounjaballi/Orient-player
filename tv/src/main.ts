@@ -1,5 +1,6 @@
 import qrcode from 'qrcode-generator'
-import { CatalogError, loadCatalog, loadPrograms, type Catalog, type Channel, type Program } from './catalog.ts'
+import { CatalogError, loadCatalog, loadPrograms, NO_CATALOG, type Catalog, type Channel, type Program } from './catalog.ts'
+import { createCinema, type Body, type Screen, type Tab } from './cinema.ts'
 import { language, LANGUAGES, setLanguage, t } from './i18n.ts'
 import { loadIdentity, type Identity } from './identity.ts'
 import { keyOf, type Key } from './keys.ts'
@@ -13,8 +14,6 @@ import { Buttons, el, empty, List, setText } from './ui.ts'
 declare const VERSION: string
 declare const CLIENT_SITE: string
 
-interface Screen { element: HTMLElement; onKey(key: Key): void; onLeave?(): void }
-
 const root = document.getElementById('app')!
 const videoHolder = document.getElementById('video')!
 const ALL = 'Toutes', FAVORITES = 'Favoris'
@@ -22,7 +21,7 @@ const ALL = 'Toutes', FAVORITES = 'Favoris'
 let identity: Identity
 let account: Account | null = null
 let serverError = ''
-let catalog: Catalog = { channels: [], categories: [], account: null }
+let catalog: Catalog = NO_CATALOG
 let screen: Screen | null = null
 let popup: { element: HTMLElement; onKey(key: Key): void } | null = null
 
@@ -32,6 +31,7 @@ function show(next: Screen) {
   empty(root)
   screen = next
   root.appendChild(next.element)
+  if (next.onShow) next.onShow()
 }
 
 function openPopup(title: string, text: string, labels: string[], onPick: (index: number) => void) {
@@ -94,7 +94,7 @@ function activationScreen(): Screen {
   const timer = setInterval(async () => {
     const before = JSON.stringify([account && account.status, account && account.playlists.length])
     await refreshAccount()
-    if (screen === self && before !== JSON.stringify([account && account.status, account && account.playlists.length])) openHome()
+    if (screen === self && before !== JSON.stringify([account && account.status, account && account.playlists.length])) openPlaylist()
   }, 30_000)
   const self: Screen = {
     element: el('div', 'activation', el('div', 'top', brand(), el('div', 'soft', `Version ${VERSION}`)),
@@ -120,9 +120,9 @@ function activationScreen(): Screen {
 const currentPlaylist = () => (account && (account.playlists.filter((item) => item.id === read('playlist', ''))[0] || account.playlists[0])) || null
 const perPlaylist = (name: string) => `${name}_${currentPlaylist() ? currentPlaylist()!.id : ''}`
 let favorites: { [key: string]: 1 } = {}
-function toggleFavorite(channel: Channel) {
-  if (favorites[channel.key]) delete favorites[channel.key]
-  else favorites[channel.key] = 1
+function toggleFavorite(key: string) {
+  if (favorites[key]) delete favorites[key]
+  else favorites[key] = 1
   write(perPlaylist('favorites'), favorites)
 }
 
@@ -196,7 +196,7 @@ class ChannelBrowser {
     const channel = this.channels.item
     if (key === 'left') this.focus('categories')
     else if (key === 'right' && channel) {
-      toggleFavorite(channel)
+      toggleFavorite(channel.key)
       if (category === FAVORITES) this.fill()
       this.channels.render()
       this.categories.render()
@@ -259,19 +259,66 @@ class ProgramView {
   stop() { clearTimeout(this.timer); this.key = '' }
 }
 
-// --- PAGE TV EN DIRECT ---
-function header(active: 'live' | 'settings') {
-  const tabs = new Buttons([t('TV en direct'), t('Réglages')], (index) => show(index === 0 ? liveScreen() : settingsScreen()), 'tabs')
-  tabs.index = active === 'live' ? 0 : 1
-  tabs.element.children[tabs.index].setAttribute('data-active', '1')
-  const time = el('div', 'clock', hour(Date.now()))
-  const timer = setInterval(() => setText(time, hour(Date.now())), 5_000)
-  return { tabs, element: el('div', 'top', brand(), tabs.element, time), stop: () => clearInterval(timer) }
+// --- ONGLETS ET PAGES ---
+const TABS: { tab: Tab; label: string }[] = [
+  { tab: 'home', label: 'Accueil' }, { tab: 'live', label: 'TV en direct' }, { tab: 'movie', label: 'Films' }, { tab: 'series', label: 'Séries' },
+  { tab: 'favorites', label: 'Favoris' }, { tab: 'search', label: 'Recherche' }, { tab: 'settings', label: 'Réglages' }
+]
+const clock = () => el('div', 'clock', hour(Date.now()))
+setInterval(() => { const all = document.querySelectorAll('.clock'); for (let at = 0; at < all.length; at++) setText(all[at], hour(Date.now())) }, 5_000)
+
+function open(tab: Tab) {
+  if (tab === 'home') show(cinema.homeScreen())
+  else if (tab === 'live') show(liveScreen())
+  else if (tab === 'favorites') cinema.favoritesScreen()
+  else if (tab === 'search') cinema.searchScreen()
+  else if (tab === 'settings') show(settingsScreen())
+  else cinema.shelfScreen(tab)
 }
 
-function liveScreen(): Screen {
-  const top = header('live')
+/** Les onglets en haut, la page dessous. Haut mène aux onglets, Retour à l'accueil, puis à la question avant de quitter. */
+function page(tab: Tab, body: Body): Screen {
+  const at = TABS.map((item) => item.tab).indexOf(tab)
+  const tabs = new Buttons(TABS.map((item) => t(item.label)), (index) => open(TABS[index].tab), 'tabs')
+  tabs.element.children[at].setAttribute('data-active', '1')
   let onTabs = false
+  const focus = (up: boolean) => { onTabs = up; if (up) tabs.index = at; tabs.render(up); body.focus(!up) }
+  // Un clic dans la page y ramène la sélection.
+  body.element.addEventListener('click', () => { if (onTabs) { onTabs = false; tabs.render(false) } })
+  return {
+    element: el('div', 'page page-' + tab, el('div', 'top', brand(), tabs.element, clock()), body.element),
+    onKey(key) {
+      if (onTabs) {
+        if (key === 'left') tabs.move(-1)
+        else if (key === 'right') tabs.move(1)
+        else if (key === 'ok') tabs.press()
+        else if (key === 'down') focus(false)
+        else if (key === 'back') { if (tab === 'home') askExit(); else open('home') }
+      } else if (!body.onKey(key)) {
+        if (key === 'up') focus(true)
+        else if (key === 'back') { if (tab === 'home') askExit(); else open('home') }
+      }
+    },
+    onShow() { if (body.onShow) body.onShow(); focus(false) },
+    onLeave() { if (body.onLeave) body.onLeave() },
+    onText(letter) { if (body.onText) { focus(false); body.onText(letter) } }
+  }
+}
+
+const cinema = createCinema({
+  show, page, open, clock, brand, logo, askExit, toggleFavorite,
+  isShown: (item) => screen === item,
+  loading: loadingScreen,
+  popup: openPopup,
+  playChannel: (channel) => playChannel(channel),
+  catalog: () => catalog,
+  isFavorite: (key) => !!favorites[key],
+  storageKey: perPlaylist,
+  playlistName: () => (currentPlaylist() ? currentPlaylist()!.name : '')
+}, videoHolder)
+
+// --- PAGE TV EN DIRECT ---
+function liveScreen(): Screen {
   const programs = new ProgramView()
   const name = el('div', 'side-name'), art = el('div', 'side-logo')
   let isReady = false
@@ -279,8 +326,6 @@ function liveScreen(): Screen {
   isReady = true
   function update() {
     if (!isReady) return // la liste signale sa sélection pendant sa création
-    onTabs = false
-    top.tabs.render(false)
     const channel = browser.channels.item
     setText(name, channel ? channel.name : t('Aucune chaîne ici'))
     if (art.getAttribute('data-key') !== (channel ? channel.key : '')) {
@@ -291,25 +336,18 @@ function liveScreen(): Screen {
     programs.show(channel)
   }
   update()
-  return {
-    element: el('div', 'page', top.element, el('div', 'columns',
+  return page('live', {
+    element: el('div', 'columns',
       el('div', 'panel', browser.categories.element), el('div', 'panel', browser.channels.element),
-      el('div', 'panel side', art, name, programs.element, el('div', 'hint', t('Flèche droite : ajouter ou retirer des favoris'))))),
+      el('div', 'panel side', art, name, programs.element, el('div', 'hint', t('Flèche droite : ajouter ou retirer des favoris')))),
     onKey(key) {
-      if (onTabs) {
-        if (key === 'left') top.tabs.move(-1)
-        else if (key === 'right') top.tabs.move(1)
-        else if (key === 'ok') top.tabs.press()
-        else if (key === 'down') browser.focus('categories')
-        else if (key === 'back') askExit()
-        return
-      }
-      if (/^\d$/.test(key)) return typeDigit(key)
-      if (key === 'back') return browser.zone === 'channels' ? browser.focus('categories') : askExit()
-      if (!browser.onKey(key, playChannel) && key === 'up') { browser.focus(null); onTabs = true; top.tabs.render(true) }
+      if (/^\d$/.test(key)) { typeDigit(key); return true }
+      if (key === 'back' && browser.zone === 'channels') { browser.focus('categories'); return true }
+      return browser.onKey(key, playChannel)
     },
-    onLeave() { top.stop(); programs.stop() }
-  }
+    focus: (on) => browser.focus(on ? browser.zone : null),
+    onLeave: () => programs.stop()
+  })
 }
 
 // --- LECTEUR ---
@@ -458,19 +496,17 @@ function cancelTyped() { clearTimeout(typedTimer); typed = ''; typedBox.remove()
 
 // --- RÉGLAGES ---
 function settingsScreen(): Screen {
-  const top = header('settings')
-  let onTabs = false
   const list = new List<{ label: string; value: () => string; pick?: () => void }>(8, 0.95, 'setting', (row, item) => {
     empty(row)
     row.appendChild(el('div', 'name', t(item.label)))
     row.appendChild(el('div', item.pick ? 'value' : 'value soft', item.value()))
-  }, (item) => { if (item.pick) item.pick() }, () => { onTabs = false; top.tabs.render(false); list.setFocused(true) })
+  }, (item) => { if (item.pick) item.pick() }, () => list.setFocused(true))
   const playlists = account ? account.playlists : []
   list.setItems([
     { label: 'Playlist', value: () => (currentPlaylist() ? currentPlaylist()!.name : ''), pick: () => {
       if (playlists.length < 2) return
       write('playlist', playlists[(playlists.indexOf(currentPlaylist()!) + 1) % playlists.length].id)
-      openHome()
+      openPlaylist()
     } },
     { label: 'Langue', value: () => LANGUAGES.filter((item) => item.code === language)[0].label, pick: () => {
       const at = LANGUAGES.map((item) => item.code).indexOf(language)
@@ -485,25 +521,17 @@ function settingsScreen(): Screen {
     { label: 'Appareil', value: () => `${modelName()}, ${t('Version d’essai')} ${VERSION}` },
     { label: 'Quitter', value: () => '', pick: askExit }
   ])
-  list.setFocused(true)
-  return {
-    element: el('div', 'page', top.element, el('div', 'columns', el('div', 'panel settings', list.element))),
+  return page('settings', {
+    element: el('div', 'columns', el('div', 'panel settings', list.element)),
     onKey(key) {
-      if (onTabs) {
-        if (key === 'left') top.tabs.move(-1)
-        else if (key === 'right') top.tabs.move(1)
-        else if (key === 'ok') top.tabs.press()
-        else if (key === 'down') { onTabs = false; top.tabs.render(false); list.setFocused(true) }
-        else if (key === 'back') askExit()
-        return
-      }
+      if (key === 'up') return list.move(-1)
       if (key === 'down') list.move(1)
-      else if (key === 'up') { if (!list.move(-1)) { onTabs = true; list.setFocused(false); top.tabs.render(true) } }
-      else if (key === 'ok') { const item = list.item; if (item && item.pick) item.pick() }
-      else if (key === 'back') show(liveScreen())
+      else if (key === 'ok') { if (list.item && list.item.pick) list.item.pick() }
+      else return false
+      return true
     },
-    onLeave() { top.stop() }
-  }
+    focus: (on) => list.setFocused(on)
+  })
 }
 
 // --- DÉMARRAGE ---
@@ -518,7 +546,7 @@ async function refreshAccount() {
 const closed: { [id: number]: 1 } = {}
 async function checkInbox() {
   const answer = await inbox(identity)
-  if (!answer || popup || (screen && screen.element.id === 'player')) return
+  if (!answer || popup || document.body.classList.contains('watching')) return
   const next = answer.notices.filter((notice) => !closed[notice.id])[0]
   if (next) openNotice(next)
 }
@@ -526,22 +554,22 @@ function openNotice(notice: Notice) {
   openPopup(notice.title, notice.body, [t('Fermer')], () => { closed[notice.id] = 1; markRead(identity, notice.id) })
 }
 
-let homeRun = 0
-async function openHome() {
-  const run = ++homeRun
+let playlistRun = 0
+async function openPlaylist() {
+  const run = ++playlistRun
   const playlist = currentPlaylist()
   if (!account || account.status !== 'ACTIVE' || !playlist) return show(activationScreen())
   show(loadingScreen(t('Chargement des chaînes…')))
   try {
     const next = await loadCatalog(playlist)
-    if (run !== homeRun) return
+    if (run !== playlistRun) return
     catalog = next
   } catch (error) {
-    if (run !== homeRun) return
+    if (run !== playlistRun) return
     const text = error instanceof CatalogError ? t(error.text) : t('Réponse du serveur illisible')
     return openPopup(playlist.name, text, [t('Réessayer'), t('Réglages')], (index) => {
-      if (index === 0) return openHome()
-      catalog = { channels: [], categories: [], account: null }
+      if (index === 0) return openPlaylist()
+      catalog = NO_CATALOG
       show(settingsScreen())
     })
   }
@@ -550,7 +578,7 @@ async function openHome() {
   previous = watched = null
   const last = read(perPlaylist('last'), '')
   playing = catalog.channels.filter((channel) => channel.key === last)[0] || null
-  show(liveScreen())
+  open('home')
 }
 
 async function start(again = false) {
@@ -562,11 +590,13 @@ async function start(again = false) {
     account = savedAccount()
   }
   await refreshAccount()
-  openHome()
+  openPlaylist()
 }
 
 function onKeyDown(event: KeyboardEvent) {
   const key = keyOf(event)
+  // Un vrai clavier peut écrire directement dans la recherche.
+  if (!key && !popup && screen && screen.onText && event.key && event.key.length === 1 && !event.ctrlKey && !event.metaKey) { event.preventDefault(); return screen.onText(event.key.toUpperCase()) }
   if (!key) return
   event.preventDefault()
   if (popup) return popup.onKey(key)
@@ -585,6 +615,6 @@ setInterval(async () => {
   if (!screen || !account || account.status !== 'ACTIVE') return
   await refreshAccount()
   // Le serveur a répondu : un abonnement fini ou bloqué ferme la lecture.
-  if (!serverError && account && (account as Account).status !== 'ACTIVE') openHome()
+  if (!serverError && account && (account as Account).status !== 'ACTIVE') openPlaylist()
 }, 10 * 60_000)
 start()

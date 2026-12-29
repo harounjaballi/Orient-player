@@ -3,8 +3,8 @@
 Une seule application pour trois marques : Samsung (Tizen), LG (webOS) et Hisense (VIDAA).
 Elle utilise le même panel, la même activation par adresse MAC et les mêmes playlists que l'application Android.
 
-**Dans cette version :** activation, playlists du panel, TV en direct, favoris, programme en cours et suivant, liste par-dessus la vidéo, numéro de chaîne, chaîne d'avant (0), reprise en direct après une coupure, français, anglais et arabe.
-**Pas encore :** films, séries, recherche, guide en grille, playlists Stalker. Les bouquets adultes sont cachés.
+**Dans cette version :** accueil, films, séries, « Continuer à regarder », nouveautés, favoris, recherche, activation, playlists du panel, TV en direct, programme en cours et suivant, liste par-dessus la vidéo, numéro de chaîne, chaîne d'avant (0), reprise en direct après une coupure, français, anglais et arabe.
+**Pas encore :** radios, guide en grille, choix de la langue audio et des sous-titres, playlists Stalker. Les bouquets adultes sont cachés.
 
 Chaque télé, chaque émulateur et chaque navigateur crée un vrai appareil dans le panel, avec l'essai gratuit.
 
@@ -14,7 +14,8 @@ Chaque télé, chaque émulateur et chaque navigateur crée un vrai appareil dan
 2. Double-cliquez sur `demarrer.bat` (ou lancez `node serveur.mjs`).
 3. Ouvrez http://localhost:8080 dans Chrome.
 
-Touches : flèches, Entrée (OK), Échap (Retour), Page précédente et suivante (CH+ et CH-), chiffres.
+Touches : flèches, Entrée (OK), Échap (Retour), Page précédente et suivante (CH+ et CH-), chiffres. La souris marche aussi.
+Pendant un film : Entrée pour la pause, gauche et droite pour reculer ou avancer, Échap pour revenir.
 Fermez la fenêtre noire après l'essai : elle rend l'application visible à tout le Wi-Fi.
 
 ## 2. LG

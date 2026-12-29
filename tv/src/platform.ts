@@ -43,7 +43,7 @@ export function modelName(): string {
 /** Samsung n'envoie que les flèches, OK et Retour ; les autres touches se demandent. */
 export function askForKeys() {
   if (platform !== 'tizen') return
-  const keys = ['ChannelUp', 'ChannelDown', 'MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaStop']
+  const keys = ['ChannelUp', 'ChannelDown', 'MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaStop', 'MediaFastForward', 'MediaRewind']
   for (let digit = 0; digit <= 9; digit++) keys.push(String(digit))
   for (const key of keys) quietly(() => tizen.tvinputdevice.registerKey(key))
 }
