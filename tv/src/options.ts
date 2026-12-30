@@ -12,7 +12,7 @@ export const isInLanguage = (code: string, text: string) => {
   return text.toLowerCase().split(/[\s\-_[\]().,:;/|]+/).some((word) => names.indexOf(word) >= 0)
 }
 
-const DEFAULTS = { theme: 'midnight', startOnLast: false, autoNext: true, audio: '', subtitles: '', subtitleSize: 1, parental: true, pin: '0000' }
+const DEFAULTS = { theme: 'midnight', startOnLast: false, autoNext: true, intro: 'button', audio: '', subtitles: '', subtitleSize: 1, parental: true, pin: '0000' }
 export type Options = typeof DEFAULTS
 export const options: Options = { ...DEFAULTS, ...read<Partial<Options>>('options', {}) }
 export function setOption<K extends keyof Options>(name: K, value: Options[K]) { options[name] = value; write('options', options); applyLook() }

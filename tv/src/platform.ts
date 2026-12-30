@@ -52,6 +52,20 @@ export function keepScreenOn(on: boolean) {
   if (platform === 'tizen') quietly(() => webapis.appcommon.setScreenSaver(on ? webapis.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_OFF : webapis.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_ON))
 }
 
+/** Volume de la télé : seules les télés Samsung laissent une application le changer. */
+export const volume = {
+  read(): { fixed: boolean; level: number; max: number } {
+    try { return { fixed: false, level: tizen.tvaudiocontrol.isMute() ? 0 : tizen.tvaudiocontrol.getVolume(), max: 100 } } catch { return { fixed: true, level: 0, max: 100 } }
+  },
+  change(action: string): boolean {
+    try {
+      const audio = tizen.tvaudiocontrol
+      if (action === 'mute') audio.setMute(!audio.isMute()); else if (action === 'volume_up') audio.setVolumeUp(); else audio.setVolumeDown()
+      return true
+    } catch { return false }
+  }
+}
+
 export function exitApp() {
   if (platform === 'tizen') quietly(() => tizen.application.getCurrentApplication().exit())
   else window.close()

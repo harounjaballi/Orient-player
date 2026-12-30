@@ -11,6 +11,7 @@ const define = {
   // Valeurs publiques, déjà présentes dans chaque APK : l'accès aux données est contrôlé par la base.
   SUPABASE_URL: process.env.SUPABASE_URL || 'https://isjuqfywlzwarxfdskjn.supabase.co',
   SUPABASE_KEY: process.env.SUPABASE_ANON_KEY || 'sb_publishable_4Zn2Sv3H_gwRVTrLGWU8Vg_34WSRWqZ',
+  REALTIME_URL: process.env.REALTIME_URL || '', // seulement pour les essais
   CLIENT_SITE: process.env.CLIENT_SITE_URL || 'https://orient-player-client.vercel.app'
 }
 

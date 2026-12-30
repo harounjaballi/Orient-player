@@ -7,10 +7,11 @@ import { language, LANGUAGES, setLanguage, t } from './i18n.ts'
 import { loadIdentity, type Identity } from './identity.ts'
 import { keyOf, type Key } from './keys.ts'
 import { download, findRelay } from './net.ts'
-import { askForKeys, exitApp, modelName, platform } from './platform.ts'
+import { askForKeys, exitApp, modelName, platform, volume } from './platform.ts'
 import { applyLook, arranged, isLocked, layoutOf, options, setOption, TRACK_LANGUAGES, unlock, visible, type Layout, type Section } from './options.ts'
 import { OptionsPanel, sleepIsOver } from './panel.ts'
 import { LivePlayer, placeVideo, type Box, type PlayerState } from './player.ts'
+import { Remote, type PhoneRequest } from './remote.ts'
 import { radioHints, radiosBody } from './radios.ts'
 import { inbox, markRead, reportCrash, savedAccount, sync, type Account, type Notice } from './server.ts'
 import { read, write } from './store.ts'
@@ -32,16 +33,19 @@ let popup: { element: HTMLElement; onKey(key: Key): void } | null = null
 
 // --- ÉCRANS ET FENÊTRES ---
 function show(next: Screen) {
+  const wasWatching = document.body.classList.contains('watching')
   if (screen && screen.onLeave) screen.onLeave()
   if (!next.keepsPlaying) untune()
   empty(root)
   screen = next
   root.appendChild(next.element)
   if (next.onShow) next.onShow()
+  // À la sortie du lecteur : le message arrivé pendant la vidéo.
+  if (wasWatching && !document.body.classList.contains('watching')) setTimeout(showNotices, 500)
 }
 
 /** Fenêtre avec des boutons. Retour choisit le premier, sauf si [onBack] est donné. */
-function openPopup(title: string, content: string | HTMLElement, labels: string[], onPick: (index: number) => void, onBack: () => void = () => onPick(0), className = '') {
+function openPopup(title: string | HTMLElement, content: string | HTMLElement, labels: string[], onPick: (index: number) => void, onBack: () => void = () => onPick(0), className = '') {
   closePopup()
   const buttons = new Buttons(labels, (index) => { closePopup(); onPick(index) })
   buttons.render(true)
@@ -440,7 +444,7 @@ function page(tab: Tab, body: Body, hints: Hint[] = BASIC): Screen {
 }
 
 const cinema = createCinema({
-  show, page, open, clock, brand, logo, askExit, toggleFavorite, footer, guard, wifi, addPlaylist, choosePlaylist,
+  show, page, open, clock, brand, logo, askExit, toggleFavorite, footer, guard, wifi, addPlaylist, choosePlaylist, openRemote,
   isShown: (item) => screen === item,
   loading: loadingScreen,
   popup: openPopup,
@@ -673,7 +677,7 @@ class PlayerScreen implements Screen {
   }
 
   onKey(key: Key) {
-    if (this.panel) { if (key === 'back' || key === 'right' || key === 'left') this.closeMenu(); else this.panel.onKey(key); return }
+    if (this.panel) { if (!this.panel.onKey(key)) this.closeMenu(); return }
     if (/^\d$/.test(key)) return typeDigit(key)
     if (this.browser) {
       if (key === 'back') this.closeMenu()
@@ -686,6 +690,13 @@ class PlayerScreen implements Screen {
     else if (key === 'down' || key === 'chdown') this.zap(-1)
     else if (key === 'right') this.openOptions()
     else if (playing) this.showBanner(playing)
+  }
+
+  now() { return playing && { key: playing.key, title: playing.name, subtitle: playing.category, live: true, running: live.state === 'playing', position: 0, duration: 0, next: false } }
+  control(action: string) {
+    if (action !== 'menu') return false
+    if (this.menu) this.closeMenu(); else this.openOptions()
+    return true
   }
 
   onLeave() {
@@ -738,6 +749,65 @@ function choosePlaylist() {
   const all = account ? account.playlists : []
   if (all.length < 2) return addPlaylist()
   openPopup(t('Choisir une playlist'), '', all.map((item) => item.name), (index) => { write('playlist', all[index].id); openPlaylist() }, () => undefined, 'vertical')
+}
+
+// --- TÉLÉPHONE COMME TÉLÉCOMMANDE ---
+const REMOTE_KEYS = ['up', 'down', 'left', 'right', 'ok', 'back']
+const remote = new Remote({
+  answer(path, body) {
+    if (path === 'state') return remoteState()
+    if (path === 'favorites') return catalog === NO_CATALOG ? [] : cinema.remoteFavorites()
+    if (path === 'command') return Promise.resolve(remoteCommand(String(body.action), body)).then((done) => ({ done, state: remoteState() }))
+    return null
+  },
+  onRequest: showPhoneRequest
+})
+function remoteState() {
+  const now = screen && screen.now ? screen.now() : null
+  const title = screen && screen.element.className.match(/page-(\w+)/)
+  const page = PAGES.filter((item) => title && item.tab === title[1])[0]
+  return { volume: volume.read(), screen: t(page ? page.label : 'Accueil'), favorite: now ? !!favorites[now.key] : null, playing: now }
+}
+function remoteCommand(action: string, body: { [name: string]: any }): boolean {
+  if (REMOTE_KEYS.indexOf(action) >= 0) { press(action as Key); return true }
+  if (action === 'volume_up' || action === 'volume_down' || action === 'mute') return volume.change(action)
+  if (catalog === NO_CATALOG || !screen) return false
+  const ms = Number(body.ms) || 0
+  if (action === 'channel_up' || action === 'channel_down') { if (popup) return false; press(action === 'channel_up' ? 'chup' : 'chdown'); return true }
+  if (action === 'home') { closePopup(); open('home'); return true }
+  if (action === 'menu' && !screen.control) { closePopup(); open('settings'); return true }
+  if (action === 'search') { closePopup(); cinema.remoteSearch(String(body.text || '').slice(0, 40)); return true }
+  if (action === 'open') { closePopup(); return cinema.remoteOpen(String(body.type), String(body.id)) }
+  if (action === 'unfavorite') { if (favorites[String(body.id)]) toggleFavorite(String(body.id)); return true }
+  if (action === 'favorite') { const now = screen.now ? screen.now() : null; if (now) toggleFavorite(now.key); return !!now }
+  return screen.control ? screen.control(action, ms) : false
+}
+/** QR code à scanner. Il change toutes les 4 minutes et ne sert qu'une fois. */
+let pairing: { element: HTMLElement } | null = null
+let renewCode = 0
+function openRemote() {
+  const names = remote.names
+  const steps = [t('1. Scannez ce code avec l’appareil photo du téléphone.'), t('2. Ouvrez le lien.'), t('3. Choisissez Autoriser ici.')].map((text) => el('div', '', text))
+  const stop = () => { clearTimeout(renewCode); pairing = null; remote.cancelCode() }
+  openPopup('Orient Remote', el('div', 'add-playlist', qrImage(`${CLIENT_SITE}/telecommande#${remote.newCode()}`), el('div', '', ...steps,
+    el('div', 'soft small', t('Ce code sert une seule fois. Ne le montrez qu’aux personnes de la maison.')), names.length ? el('div', 'accent', t('Connecté : %1', names.join(', '))) : null)),
+    names.length ? [t('Fermer'), t('Déconnecter')] : [t('Fermer')], (index) => { stop(); if (index === 1) { remote.forgetAll(); openRemote() } })
+  pairing = popup
+  clearTimeout(renewCode)
+  renewCode = window.setTimeout(() => { if (popup && popup === pairing) openRemote(); else if (!popup || popup !== asking) stop() }, 4 * 60_000)
+}
+let asking: { element: HTMLElement } | null = null
+function showPhoneRequest(request: PhoneRequest | null) {
+  if (!request) { if (popup && popup === asking) { closePopup(); asking = null; openRemote() } return }
+  // La fenêtre du QR code a été fermée ou remplacée : personne n'attend de téléphone.
+  if (!popup || popup !== pairing) return remote.cancelCode()
+  // « Refuser » est choisi au départ : un appui sur OK sans regarder ne doit autoriser personne.
+  openPopup(t('Autoriser ce téléphone ?'), el('div', '', el('div', 'accent phone-name', request.name), el('div', 'phone-number', t('Numéro affiché sur le téléphone : %1', String(request.number))),
+    el('div', 'soft small', t('S’il n’est pas identique, refusez. Un téléphone autorisé commande toute l’application.'))), [t('Refuser'), t('Autoriser')], (index) => {
+    asking = null
+    if (index === 1) { remote.approve(); openPopup(t('Téléphone connecté'), request.name, [t('Fermer')], () => undefined) } else { remote.refuse(); remote.cancelCode() }
+  })
+  asking = popup
 }
 
 // --- RAPPEL DE FIN D'ABONNEMENT ---
@@ -843,6 +913,7 @@ function diagnostic() {
 }
 
 // --- RÉGLAGES ---
+const INTRO_MODES: { [mode: string]: string } = { button: 'Proposer de passer', auto: 'Passer automatiquement', off: 'Ne pas passer' }
 let settingIndex = 0
 function settingsScreen(): Screen {
   type Row = { label: string; image: Parameters<typeof icon>[0]; value: () => string; pick?: () => void }
@@ -861,11 +932,13 @@ function settingsScreen(): Screen {
   list.setItems([
     { label: 'Playlist', image: 'playlist_play', value: () => (currentPlaylist() ? currentPlaylist()!.name : ''), pick: choosePlaylist },
     { label: 'Ajouter une playlist', image: 'add', value: () => '', pick: addPlaylist },
+    { label: 'Téléphone comme télécommande', image: 'settings_remote', value: () => remote.names.join(', '), pick: openRemote },
     { label: 'Actualiser', image: 'replay', value: () => '', pick: () => start(true) },
     { label: 'Langue', image: 'public', value: () => LANGUAGES.filter((item) => item.code === language)[0].label, pick: () => { setLanguage(cycle(LANGUAGES.map((item) => item.code), language)); show(settingsScreen()) } },
     { label: 'Thème', image: 'grid_view', value: () => t(themes[options.theme]), pick: () => setOption('theme', cycle(Object.keys(themes), options.theme)) },
     { label: 'Démarrer sur la dernière chaîne', image: 'live_tv', value: () => yes(options.startOnLast), pick: () => setOption('startOnLast', !options.startOnLast) },
     { label: 'Épisode suivant automatique', image: 'play_arrow', value: () => yes(options.autoNext), pick: () => setOption('autoNext', !options.autoNext) },
+    { label: 'Intro des séries', image: 'skip_next', value: () => t(INTRO_MODES[options.intro]), pick: () => setOption('intro', cycle(Object.keys(INTRO_MODES), options.intro)) },
     { label: 'Langue du son préférée', image: 'music_note', value: () => trackName(options.audio, 'Automatique'), pick: () => setOption('audio', cycle(codes, options.audio)) },
     { label: 'Sous-titres préférés', image: 'newspaper', value: () => trackName(options.subtitles, 'Désactivés'), pick: () => setOption('subtitles', cycle(codes, options.subtitles)) },
     { label: 'Taille des sous-titres', image: 'fullscreen', value: () => t(['Petite', 'Normale', 'Grande'][options.subtitleSize]), pick: () => setOption('subtitleSize', (options.subtitleSize + 1) % 3) },
@@ -903,14 +976,31 @@ async function refreshAccount() {
 }
 
 const closed: { [id: number]: 1 } = {}
+let notices: Notice[] = []
+const announced: { [id: number]: 1 } = {}
+/** Messages du panel admin. Un message fermé pendant une coupure est signalé au serveur plus tard. */
 async function checkInbox() {
+  for (const id of Object.keys(closed)) markRead(identity, Number(id))
   const answer = await inbox(identity)
-  if (!answer || popup || document.body.classList.contains('watching')) return
-  const next = answer.notices.filter((notice) => !closed[notice.id])[0]
-  if (next) openNotice(next); else remindRenewal()
+  if (!answer) return
+  notices = answer.notices.filter((notice) => !closed[notice.id])
+  showNotices()
 }
-function openNotice(notice: Notice) {
-  openPopup(notice.title, notice.body, [t('Fermer')], () => { closed[notice.id] = 1; markRead(identity, notice.id) })
+/** Pendant une vidéo, un bandeau suffit ; la fenêtre s'ouvre à la sortie du lecteur. */
+function showNotices() {
+  if (popup) return
+  const notice = notices[0]
+  if (!notice) return remindRenewal()
+  if (document.body.classList.contains('watching')) {
+    if (announced[notice.id]) return
+    announced[notice.id] = 1
+    const bar = el('div', 'notice-bar', icon('notifications', 'blue-icon'), el('div', '', el('div', 'notice-title one-line', notice.title), el('div', 'notice-text', notice.body)))
+    document.body.appendChild(bar)
+    setTimeout(() => bar.remove(), 15_000)
+    return
+  }
+  const title = el('span', 'tab-in', icon('notifications', 'blue-icon'), notice.title)
+  openPopup(title, notice.body, [t('Fermer')], () => { closed[notice.id] = 1; notices = notices.filter((item) => item !== notice); markRead(identity, notice.id); showNotices() })
 }
 
 let playlistRun = 0
@@ -942,7 +1032,7 @@ async function openPlaylist() {
   if (options.startOnLast && playing && !isLocked(playing) && isFirstOpening) playChannel(playing)
   else open('home')
   isFirstOpening = false
-  remindRenewal()
+  showNotices()
 }
 
 async function start(again = false) {
@@ -974,11 +1064,13 @@ function press(key: Key) {
 
 /** Une unité vaut 100 pixels sur un écran de 1920 : l'affichage est le même en 720p, 1080p et 4K. */
 const resize = () => { document.documentElement.style.fontSize = (Math.min(window.innerWidth, (window.innerHeight * 16) / 9) / 19.2) + 'px' }
-applyLook()
 resize()
 window.addEventListener('resize', resize)
 document.addEventListener('keydown', onKeyDown)
 document.body.className = 'on-' + platform
+applyLook()
+remote.start()
+document.addEventListener('visibilitychange', () => { if (document.hidden) remote.stop(); else remote.start() })
 setInterval(() => {
   if (!sleepIsOver() || !document.body.classList.contains('watching')) return
   open('home')

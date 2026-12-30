@@ -2,7 +2,7 @@ import { isAdult, type Catalog, type Channel } from './catalog.ts'
 import { categoryIcon, icon, type IconName } from './icons.ts'
 import { language, t } from './i18n.ts'
 import type { Key } from './keys.ts'
-import { isLocked, layoutOf, options, visible } from './options.ts'
+import { isLocked, layoutOf, options, setOption, visible } from './options.ts'
 import { OptionsPanel } from './panel.ts'
 import { FilmPlayer, type FilmState } from './player.ts'
 import { read, write } from './store.ts'
@@ -10,7 +10,9 @@ import { fold, imageSize, loadShelf, movieDetails, seriesDetails, type Details, 
 import { Buttons, el, empty, Grid, List, picture, Rail, setText } from './ui.ts'
 
 /** keepsPlaying : la chaîne en cours continue sur cet écran. */
-export interface Screen { element: HTMLElement; keepsPlaying?: boolean; onKey(key: Key): void; onLeave?(): void; onShow?(): void; onText?(letter: string): void }
+export interface Screen { element: HTMLElement; keepsPlaying?: boolean; onKey(key: Key): void; onLeave?(): void; onShow?(): void; onText?(letter: string): void; now?(): Now | null; control?(action: string, ms: number): boolean }
+/** Ce qui est en lecture, pour la télécommande du téléphone. Durées en millisecondes. */
+export type Now = { key: string; title: string; subtitle: string; live: boolean; running: boolean; position: number; duration: number; next: boolean }
 export type Hint = { icon?: IconName; text?: string; bare?: boolean; label: string; key: Key }
 export type Tab = 'home' | 'live' | 'guide' | 'radio' | 'movie' | 'series' | 'favorites' | 'search' | 'settings'
 /** Ce que la page met sous les onglets. onKey rend faux quand la touche n'a pas d'effet : la page peut alors s'en servir. */
@@ -23,6 +25,7 @@ export interface Host {
   guard(item: { adult: boolean; name: string }, action: () => void): void
   wifi(): HTMLElement
   addPlaylist(): void
+  openRemote(): void
   choosePlaylist(): void
   mac(): string
   date(): string
@@ -138,10 +141,10 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     seeAll.addEventListener('click', () => host.open('movie'))
     const recentPart = el('div', 'part', el('div', 'part-head', recentTitle, seeAll), recent.element)
     const scroller = el('div', 'home-scroll', tiles.element, goingPart, recentPart)
-    const actions = new Buttons([el('span', 'tab-in', icon('qr_code_2'), host.mac()), el('span', 'tab-in', icon('settings')), el('span', 'tab-in', icon('playlist_play'), el('span', 'playlist-name', host.playlistName())), el('span', 'tab-in', icon('add'), t('Ajouter une playlist'))],
-      (index) => [host.addPlaylist, () => host.open('settings'), host.choosePlaylist, host.addPlaylist][index]())
+    const actions = new Buttons([el('span', 'tab-in', icon('qr_code_2'), host.mac()), el('span', 'tab-in', icon('settings_remote')), el('span', 'tab-in', icon('settings')), el('span', 'tab-in', icon('playlist_play'), el('span', 'playlist-name', host.playlistName())), el('span', 'tab-in', icon('add'), t('Ajouter une playlist'))],
+      (index) => [host.addPlaylist, host.openRemote, () => host.open('settings'), host.choosePlaylist, host.addPlaylist][index]())
     const buttons: HTMLElement[] = [].slice.call(actions.element.children)
-    actions.index = 2
+    actions.index = 3
 
     let zone = 1
     const rails = () => [tiles, going, recent].filter((rail) => rail.items.length > 0)
@@ -154,8 +157,8 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     }
     const self: Screen = {
       element: el('div', 'home', el('div', 'home-art'),
-        el('div', 'top', host.brand(true), el('div', 'spacer'), el('div', 'mac-pill', buttons[0]), host.wifi(), el('div', 'bar-line'), host.clock(), el('div', 'soft date-long', host.date()), el('div', 'gear', buttons[1])),
-        el('div', 'hero', el('div', 'hero-text', el('div', 'hero-title', t('Le meilleur du divertissement')), el('div', 'soft', t('Films • Séries • TV en direct • Radios')), el('div', 'hero-line')), el('div', 'outline', buttons[2]), el('div', 'filled', buttons[3])),
+        el('div', 'top', host.brand(true), el('div', 'spacer'), el('div', 'mac-pill', buttons[0]), host.wifi(), el('div', 'bar-line'), host.clock(), el('div', 'soft date-long', host.date()), el('div', 'gear phone', buttons[1]), el('div', 'gear', buttons[2])),
+        el('div', 'hero', el('div', 'hero-text', el('div', 'hero-title', t('Le meilleur du divertissement')), el('div', 'soft', t('Films • Séries • TV en direct • Radios')), el('div', 'hero-line')), el('div', 'outline', buttons[3]), el('div', 'filled', buttons[4])),
         el('div', 'home-window', scroller),
         el('div', 'home-foot', el('div', 'server ' + (host.isOnline() ? 'good' : 'bad'), t(host.isOnline() ? 'Serveur connecté' : 'Pas de connexion Internet, ou serveur injoignable')), host.footer([{ text: 'OK', label: 'Sélectionner', key: 'ok' }, { icon: 'undo', label: 'Retour', key: 'back' }]))),
       onKey(key) {
@@ -360,7 +363,10 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
 
   // --- RECHERCHE ---
   const LATIN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', ARABIC = 'ابتثجحخدذرزسشصضطظعغفقكلمنهويةىءأإآ'
-  function searchScreen(scope: Scope) {
+  let setSearch: ((text: string) => boolean) | null = null
+  /** Texte écrit sur le téléphone. */
+  function remoteSearch(text: string) { if (!setSearch || !setSearch(text)) searchScreen('all', text) }
+  function searchScreen(scope: Scope, first = '') {
     const kinds: Kind[] = scope === 'live' ? [] : scope === 'all' ? ['movie', 'series'] : [scope]
     withShelves(kinds, (found) => {
       const everything: Card[] = ([] as Card[]).concat(scope === 'live' || scope === 'all' ? host.catalog().channels : [], ...found.map((own) => own.titles))
@@ -376,7 +382,10 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
       const letters = () => keys.setItems([...(arabic ? ARABIC : LATIN).split(''), ' ', '⌫', arabic ? 'ABC' : 'ع'], keys.index)
       function type(key: string) {
         if (key === 'ABC' || key === 'ع') { arabic = !arabic; keys.index = 0; letters(); return }
-        text = key === '⌫' ? text.slice(0, -1) : (text + key).slice(0, 40)
+        change(key === '⌫' ? text.slice(0, -1) : text + key)
+      }
+      function change(next: string) {
+        text = next.slice(0, 40)
         setText(box, text || t('Tapez au moins 2 lettres'))
         box.classList.toggle('soft', !text)
         clearTimeout(timer)
@@ -422,9 +431,35 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
         onShow: () => cards.refresh(),
         onLeave: () => clearTimeout(timer)
       })
+      setSearch = (next) => { if (!host.isShown(self)) return false; change(next); return true }
+      if (first) change(first)
       return self
-    }, () => searchScreen(scope))
+    }, () => searchScreen(scope, first))
   }
+
+  // --- FAVORIS VUS DU TÉLÉPHONE ---
+  async function remoteFavorites() {
+    const [movies, series] = await Promise.all((['movie', 'series'] as Kind[]).map((kind) => shelf(kind).then((own) => own.titles, () => [] as Title[])))
+    const item = (type: string, image: (card: any) => string) => (card: Card) => ({ type, id: card.key, name: card.name, image: image(card) })
+    const only = (cards: Card[]) => cards.filter((card) => host.isFavorite(card.key) && !isLocked(card))
+    return [...only(host.catalog().channels).map(item('channel', (card) => card.logo)), ...only(movies).map(item('movie', (card) => imageSize(card.poster, 'w185'))), ...only(series).map(item('series', (card) => imageSize(card.poster, 'w185')))].slice(0, 100)
+  }
+  function remoteOpen(type: string, key: string): boolean {
+    if (type === 'channel') {
+      const channel = host.catalog().channels.filter((item) => item.key === key)[0]
+      if (channel) host.playChannel(channel)
+      return !!channel
+    }
+    if (type !== 'movie' && type !== 'series') return false
+    shelf(type).then((own) => { const title = own.titles.filter((item) => item.key === key)[0]; if (title) openCard(title, homeScreen()) }, () => undefined)
+    return true
+  }
+
+  // --- INTRO DES SÉRIES ---
+  /** Début et fin de l'intro, en secondes. Notés une fois par série, ils servent à tous ses épisodes. */
+  type Intro = { start: number; end: number }
+  const intros = (): { [key: string]: Intro } => read(host.storageKey('intros'), {})
+  function setIntro(key: string, intro: Intro | null) { const all = intros(); if (intro) all[key] = intro; else delete all[key]; write(host.storageKey('intros'), all) }
 
   // --- FICHES ---
   function describe(title: Title, details: Details, seasons = 0) {
@@ -567,12 +602,37 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     const message = el('div', 'message')
     const name = el('div', 'side-name'), under = el('div', 'soft one-line')
     const place = el('div', 'film-time'), length = el('div', 'film-time'), done = el('div'), line = el('div', 'progress film-line', done), sign = el('div', 'film-sign')
-    const banner = el('div', 'banner film', el('div', 'film-head', el('div', 'banner-text', name, under), host.clock()), el('div', 'film-bar', sign, place, line, length), el('div', 'soft small film-help', t('OK : pause   ← → : avancer   ↓ : son, sous-titres, minuterie')))
-    const element = el('div', 'player', message, banner)
+    const banner = el('div', 'banner film', el('div', 'film-head', el('div', 'banner-text', name, under), host.clock()), el('div', 'film-bar', sign, place, line, length), el('div', 'soft small film-help', t('OK : pause   ← → : avancer   ↓ : options (son, sous-titres, intro)')))
+    const skip = el('div', 'skip-intro', icon('skip_next'), t('Passer l’intro'), el('div', 'badge-key ok', 'OK'))
+    skip.style.display = 'none'
+    skip.addEventListener('click', () => skipIntro())
+    const element = el('div', 'player', message, banner, skip)
     const player = new FilmPlayer(videoHolder, onState)
     let panel: OptionsPanel | null = null
     const closePanel = () => { if (panel) { panel.element.remove(); panel = null } }
     let isCounted = false
+    // L'intro déjà passée ne revient pas si le client recule exprès.
+    let isPassed = false
+    const canSkip = () => skip.style.display !== 'none'
+    function skipIntro() { const intro = intros()[title.key]; isPassed = true; skip.style.display = 'none'; if (intro) seekTo(intro.end, 0) }
+    function watchIntro() {
+      const intro = episodes.length && options.intro !== 'off' && !isPassed ? intros()[title.key] : null
+      const isInside = !!intro && player.state === 'playing' && target < 0 && player.position >= intro.start && player.position < intro.end - 1
+      if (isInside && options.intro === 'auto') return skipIntro()
+      skip.style.display = isInside ? '' : 'none'
+    }
+    /** Lignes du panneau : OK prend l'endroit actuel, gauche et droite corrigent de 5 secondes. */
+    function introRows() {
+      const draft = intros()[title.key] || { start: 0, end: 0 }
+      const change = (next: Intro) => { draft.start = Math.max(0, next.start); draft.end = Math.max(0, next.end); setIntro(title.key, draft.end > draft.start ? draft : null); isPassed = true }
+      const names: { [mode: string]: string } = { button: 'Proposer de passer', auto: 'Passer automatiquement', off: 'Ne pas passer' }
+      const modes = Object.keys(names)
+      return [
+        { label: 'Début de l’intro', value: () => clockOf(draft.start), pick: () => change({ start: player.position, end: draft.end }), adjust: (way: number) => change({ start: draft.start + way * 5, end: draft.end }) },
+        { label: 'Fin de l’intro', value: () => (draft.end > draft.start ? clockOf(draft.end) : t('OK pour marquer ici')), pick: () => change({ start: draft.start, end: player.position }), adjust: (way: number) => change({ start: draft.start, end: draft.end + way * 5 }) },
+        { label: 'Intro', value: () => t(names[options.intro]), pick: () => setOption('intro', modes[(modes.indexOf(options.intro) + 1) % modes.length]) }
+      ]
+    }
     let target = -1, seekTimer = 0, hideTimer = 0, presses = 0, lastPress = 0, lastSave = Date.now()
     const episode = () => episodes[at] || null
     const url = () => (episode() ? episode()!.url : title.url)
@@ -606,7 +666,7 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
       setText(length, player.duration ? clockOf(player.duration) : '')
       done.style.width = (player.duration ? Math.min(100, (100 * now) / player.duration) : 0) + '%'
     }
-    function go(next: number, start = 0) { at = next; target = -1; player.play(url(), start); showBanner() }
+    function go(next: number, start = 0) { at = next; target = -1; isPassed = false; skip.style.display = 'none'; player.play(url(), start); showBanner() }
     /** Rester appuyé avance de plus en plus vite ; le film ne saute qu'une fois la touche relâchée. */
     function seekBy(way: number) {
       if (!player.duration) return showBanner()
@@ -623,7 +683,7 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     }
     line.addEventListener('click', (event) => { const box = line.getBoundingClientRect(); if (player.duration) seekTo((player.duration * ((event as MouseEvent).clientX - box.left)) / box.width, 0) })
     element.addEventListener('click', (event) => { if (event.target === element) { player.toggle(); showBanner() } })
-    const ticker = setInterval(() => { if (banner.style.display !== 'none') draw(); if (player.state === 'playing' && Date.now() - lastSave > 10_000) save() }, 500)
+    const ticker = setInterval(() => { if (banner.style.display !== 'none') draw(); watchIntro(); if (player.state === 'playing' && Date.now() - lastSave > 10_000) save() }, 500)
     const onVisibility = () => { if (document.hidden) { save(); player.stop() } else player.play(url(), player.position) }
     return {
       element,
@@ -633,10 +693,11 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
         go(at, from)
       },
       onKey(key) {
-        if (panel) { if (key === 'back' || key === 'left' || key === 'right') closePanel(); else panel.onKey(key); return }
+        if (panel) { if (!panel.onKey(key)) closePanel(); return }
         if (key === 'back' || key === 'stop') return leave()
+        if (key === 'ok' && canSkip()) return skipIntro()
         if (key === 'down') {
-          panel = new OptionsPanel(player, [{ label: 'Favori', value: () => t(host.isFavorite(title.key) ? 'Oui' : 'Non'), pick: () => host.toggleFavorite(title.key) }, { label: 'Depuis le début', value: () => '', pick: () => { closePanel(); go(at) } }])
+          panel = new OptionsPanel(player, [{ label: 'Favori', value: () => t(host.isFavorite(title.key) ? 'Oui' : 'Non'), pick: () => host.toggleFavorite(title.key) }, { label: 'Depuis le début', value: () => '', pick: () => { closePanel(); go(at) } }, ...(episodes.length ? introRows() : [])])
           element.appendChild(panel.element)
           return
         }
@@ -647,6 +708,18 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
         if (key === 'ok' && player.state === 'failed') return go(at, player.position)
         if (key === 'ok' || key === 'playpause' || (key === 'play' && player.state === 'paused') || (key === 'pause' && player.state === 'playing')) player.toggle()
         showBanner()
+      },
+      now() {
+        const current = episode()
+        return { key: title.key, title: title.name, subtitle: current ? `S${current.season} E${current.number}  ${current.name}` : String(title.year || ''), live: false, running: player.state === 'playing', position: Math.round((target >= 0 ? target : player.position) * 1000), duration: Math.round(player.duration * 1000), next: !!episodes[at + 1] }
+      },
+      control(action, ms) {
+        if (action === 'menu') this.onKey('down')
+        else if (action === 'play_pause') { player.toggle(); showBanner() }
+        else if (action === 'seek_by' || action === 'seek_to') { if (!player.duration) return false; seekTo(action === 'seek_to' ? ms / 1000 : (target >= 0 ? target : player.position) + ms / 1000, 400) }
+        else if (action === 'next' && episodes[at + 1]) { save(); go(at + 1) }
+        else return false
+        return true
       },
       onLeave() {
         save()
@@ -660,7 +733,7 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     }
   }
 
-  return { homeScreen, shelfScreen, favoritesScreen, searchScreen, categoryNames }
+  return { homeScreen, shelfScreen, favoritesScreen, searchScreen, categoryNames, remoteSearch, remoteFavorites, remoteOpen }
 }
 
 const EMPTY: Details = { backdrop: '', poster: '', plot: '', cast: '', director: '', genre: '', country: '', year: 0, rating: 0, minutes: 0 }
