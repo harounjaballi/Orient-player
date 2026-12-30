@@ -21,7 +21,7 @@
     <application
         android:name=".OrientApplication"
         android:allowBackup="true"
-        android:banner="@drawable/img_orient_hero_1794865018859"
+        android:banner="@drawable/tv_banner"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"

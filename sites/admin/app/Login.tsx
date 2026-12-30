@@ -25,7 +25,7 @@ export default function Login() {
   return (
     <main>
       <section className="panel narrow">
-        <h1>Orient <em>Player</em></h1>
+        <h1><img src="/logo.png" alt="" width={36} height={36} />Orient <em>Player</em></h1>
         <p className="muted">Administration</p>
         {error && <p role="alert" className="notice bad">{error}</p>}
         <form onSubmit={submit}>

@@ -91,7 +91,7 @@ function Dashboard() {
     <main className="wide">
       <header>
         <div>
-          <h1>Orient <em>Player</em></h1>
+          <h1><img src="/logo.png" alt="" width={36} height={36} />Orient <em>Player</em></h1>
           {data && <p className="muted small" style={{ margin: 0 }}>{data.me.role === 'SUPER' ? data.me.email : `${data.me.name}, ${ROLES[data.me.role].toLowerCase()}`}</p>}
         </div>
         <div className="row">

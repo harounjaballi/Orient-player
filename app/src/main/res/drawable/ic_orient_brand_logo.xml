@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo « Au-delà de l'écran » : la lecture sort du cadre. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="190"
+    android:viewportHeight="190">
+    <group android:translateX="-3" android:translateY="-5">
+        <path
+            android:pathData="M142 62V60A20 20 0 0 0 122 40H36A20 20 0 0 0 16 60V140A20 20 0 0 0 36 160H122A20 20 0 0 0 142 140V138"
+            android:strokeWidth="20"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="30" android:startY="20" android:endX="150" android:endY="180"><item android:offset="0" android:color="#B57BFF" /><item android:offset="0.5" android:color="#7C4DFF" /><item android:offset="1" android:color="#3D6BFF" /></gradient></aapt:attr>
+        </path>
+        <path android:pathData="M66.0 71.3A12 12 0 0 1 82.2 60.0L159.7 88.7A12 12 0 0 1 159.7 111.3L82.2 140.0A12 12 0 0 1 66.0 128.7Z">
+            <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="66" android:startY="59" android:endX="167" android:endY="141"><item android:offset="0" android:color="#7DF3F0" /><item android:offset="1" android:color="#22B8E8" /></gradient></aapt:attr>
+        </path>
+    </group>
+</vector>

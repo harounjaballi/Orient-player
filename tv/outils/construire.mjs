@@ -27,7 +27,7 @@ for (const name of ['tizen', 'webos', 'vidaa']) {
   cpSync(root + '../app/src/main/res/font/plus_jakarta_sans.ttf', out + 'police.ttf')
   for (const [tab, art] of [['live', 'live_tv'], ['movie', 'movies'], ['series', 'series'], ['radio', 'radios'], ['favorites', 'favorites'], ['search', 'search']]) cpSync(`${root}../app/src/main/res/drawable/card_art_${art}.png`, `${out}carte_${tab}.png`)
   cpSync(root + '../app/src/main/res/font/reem_kufi_bold.ttf', out + 'marque.ttf')
-  cpSync(root + '../app/src/main/res/drawable/ic_orient_brand_logo.png', out + 'logo.png')
+  cpSync(root + 'public/logo.png', out + 'logo.png')
   cpSync(root + '../app/src/main/res/drawable/img_orient_hero_cinema.webp', out + 'cinema.webp')
   const page = readFileSync(root + 'public/index.html', 'utf8')
     .replace('<!--MARQUE-->', name === 'tizen' ? '<script src="$WEBAPIS/webapis/webapis.js"></script>' : '<link rel="icon" href="icon.png">')
