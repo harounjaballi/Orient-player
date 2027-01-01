@@ -189,11 +189,10 @@ fun OrientFullscreenVideoPlayer(
             return@LaunchedEffect
         }
         isBuffering = true
-        if (player.mediaItemCount > 0) player.stop()
         if (item.isLiveChannel) {
-            pace.waitIfFast()
+            pace.leaveChannel(player)
             LiveSession.playing(lease, item.streamUrl)
-        }
+        } else if (player.mediaItemCount > 0) player.stop()
         val mediaItem = MediaItem.fromUri(if (item.isLiveChannel) LiveFormats.resolve(item.streamUrl) else item.streamUrl)
         player.setMediaItem(mediaItem)
         val startMs = if (switchPositionMs >= 0L) switchPositionMs else item.startPositionMs
@@ -291,7 +290,10 @@ fun OrientFullscreenVideoPlayer(
                     errorMessage = null
                     autoReconnectCount = 0
                     totalDurMs = player.duration.coerceAtLeast(0L)
-                    if (item.isLiveChannel) LiveFormats.started(item.streamUrl)
+                    if (item.isLiveChannel) {
+                        LiveFormats.started(item.streamUrl)
+                        DecoderReuse.started()
+                    }
                     hasStarted = true
                 } else if (playbackState == Player.STATE_ENDED && item.isLiveChannel) {
                     // Une chaîne en direct ne se termine pas : le serveur a coupé.
@@ -350,6 +352,10 @@ fun OrientFullscreenVideoPlayer(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (item.isLiveChannel && DecoderReuse.shouldRetry(error)) {
+                    player.reconnectToLive()
+                    return
+                }
                 if (item.isLiveChannel && !hasStarted && LiveFormats.fallBackToHls(item.streamUrl)) {
                     reconnection?.cancel()
                     reconnection = scope.launch {
@@ -1088,8 +1094,7 @@ fun OrientMiniPlayerPreview(
             return@LaunchedEffect
         }
         isBuffering = true
-        if (miniPlayer.mediaItemCount > 0) miniPlayer.stop()
-        pace.waitIfFast()
+        pace.leaveChannel(miniPlayer)
         LiveSession.playing(lease, streamUrl)
         miniPlayer.setMediaItem(MediaItem.fromUri(LiveFormats.resolve(streamUrl)))
         miniPlayer.prepare()
@@ -1117,6 +1122,7 @@ fun OrientMiniPlayerPreview(
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     LiveFormats.started(streamUrl)
+                    DecoderReuse.started()
                     hasStarted = true
                     cuts = 0
                 } else if (playbackState == Player.STATE_ENDED) {
@@ -1130,7 +1136,8 @@ fun OrientMiniPlayerPreview(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (!hasStarted && LiveFormats.fallBackToHls(streamUrl)) {
+                if (DecoderReuse.shouldRetry(error)) miniPlayer.reconnectToLive()
+                else if (!hasStarted && LiveFormats.fallBackToHls(streamUrl)) {
                     reconnection = scope.launch {
                         miniPlayer.setMediaItem(MediaItem.fromUri(streamUrl))
                         miniPlayer.prepare()

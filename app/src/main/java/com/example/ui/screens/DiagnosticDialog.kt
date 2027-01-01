@@ -40,6 +40,7 @@ import com.example.core.security.DeviceIdentity
 import com.example.data.local.PlaylistConfigEntity
 import com.example.data.remote.IptvProtocolService
 import com.example.data.remote.SupabaseService
+import com.example.ui.player.OpeningTimes
 import com.example.ui.theme.OrientCoralRed
 import com.example.ui.theme.OrientDeepNavy
 import com.example.ui.theme.OrientEmerald
@@ -96,6 +97,9 @@ internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<Playlist
             false -> Reading(tr("%1, la dernière", BuildConfig.VERSION_NAME), Health.GOOD)
             null -> Reading(BuildConfig.VERSION_NAME, Health.INFO)
         }
+        readings["opening"] = OpeningTimes.typical()?.let {
+            Reading(tr("Connexion %1 s, image %2 s", seconds(it.connectionMs), seconds(it.imageMs)), if (it.connectionMs + it.imageMs < 2_000) Health.GOOD else Health.WEAK)
+        } ?: Reading(tr("Regardez d'abord une chaîne"), Health.INFO)
         val orient = SupabaseService.responseMillis(identity)
         readings["orient"] = if (orient == null) Reading(tr("Pas de réponse"), Health.BAD) else Reading("$orient ms", if (orient < 1_500) Health.GOOD else Health.WEAK)
     }
@@ -109,6 +113,7 @@ internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<Playlist
                     Line(tr("Internet"), readings["internet"])
                     Line(tr("Vitesse"), readings["speed"])
                     tested.forEach { Line(tr("Serveur de %1", it.name), readings["playlist${it.id}"]) }
+                    Line(tr("Ouverture des chaînes"), readings["opening"])
                     Line(tr("Serveur Orient Player"), readings["orient"])
                     Line(tr("Version de l'application"), readings["version"])
                     Line(tr("Appareil"), Reading("${identity.deviceModel}, Android ${Build.VERSION.RELEASE}", Health.INFO))
@@ -122,6 +127,8 @@ internal fun DiagnosticDialog(identity: DeviceIdentity, playlists: List<Playlist
         }
     }
 }
+
+private fun seconds(ms: Long) = String.format(Locale.US, "%.1f", ms / 1_000.0)
 
 private fun megabits(value: Double) = String.format(Locale.US, if (value < 10) "%.1f Mbit/s" else "%.0f Mbit/s", value)
 

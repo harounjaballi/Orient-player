@@ -21,7 +21,7 @@ fun rememberRadioState(streamUrl: String?): RadioState {
     var current by remember { mutableStateOf<Player?>(null) }
     DisposableEffect(streamUrl) {
         val player = streamUrl?.let { url ->
-            iptvPlayerBuilder(context).build().apply {
+            iptvPlayerBuilder(context, isLive = false).build().apply {
                 addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (isPlaying) state = RadioState.PLAYING
