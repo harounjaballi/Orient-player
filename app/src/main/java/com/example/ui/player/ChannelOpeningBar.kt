@@ -1,10 +1,7 @@
 package com.example.ui.player
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,7 +46,7 @@ import kotlinx.coroutines.delay
 /** Une chaîne ouverte plus vite que ça n'affiche aucun chargement. */
 private const val BAR_AFTER_MS = 500L
 private const val SLOW_AFTER_MS = 6_000L
-private const val BAR_TURN_MS = 1_300
+private const val BAR_TURN_MS = 1_300L
 private const val BAR_PART = 0.35f
 
 /** Vrai quand [streamUrl] s'ouvre depuis [afterMs]. */
@@ -66,9 +64,12 @@ private fun isLate(streamUrl: String, afterMs: Long): Boolean {
 @Composable
 internal fun OpeningBar(streamUrl: String, modifier: Modifier = Modifier) {
     if (!isLate(streamUrl, BAR_AFTER_MS)) return
-    val turn by rememberInfiniteTransition(label = "ouverture").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(BAR_TURN_MS, easing = FastOutSlowInEasing)), label = "barre"
-    )
+    // Suit l'horloge de l'écran : une animation ordinaire resterait figée sur une box où elles sont désactivées.
+    val turn = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val start = withInfiniteAnimationFrameMillis { it }
+        while (true) withInfiniteAnimationFrameMillis { turn.floatValue = FastOutSlowInEasing.transform((it - start) % BAR_TURN_MS / BAR_TURN_MS.toFloat()) }
+    }
     val track = LineBlue.copy(alpha = 0.6f)
     val color = VioletLight
     Box(
@@ -78,7 +79,7 @@ internal fun OpeningBar(streamUrl: String, modifier: Modifier = Modifier) {
             .testTag("opening_bar")
             .drawBehind {
                 drawRect(track)
-                val from = ((1f + BAR_PART) * turn - BAR_PART) * size.width
+                val from = ((1f + BAR_PART) * turn.floatValue - BAR_PART) * size.width
                 val start = from.coerceAtLeast(0f)
                 val end = (from + BAR_PART * size.width).coerceAtMost(size.width)
                 drawRect(color, Offset(start, 0f), Size((end - start).coerceAtLeast(0f), size.height))
