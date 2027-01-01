@@ -14,6 +14,7 @@ export const TEXTS: { [french: string]: [string, string] } = {
   'Toutes': ['All', 'الكل'],
   'Favoris': ['Favourites', 'المفضلة'],
   'Autres': ['Others', 'أخرى'],
+  'La chaîne met du temps à répondre': ['The channel is slow to respond', 'القناة تتأخر في الاستجابة'],
   'Chargement…': ['Loading…', 'جاري التحميل…'],
   'Chargement des chaînes…': ['Loading channels…', 'جاري تحميل القنوات…'],
   'Activation nécessaire': ['Activation required', 'التفعيل مطلوب'],

@@ -50,6 +50,12 @@ body.on-tizen.previewing #waves { display: none; }
 .center { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .spinner { width: .7rem; height: .7rem; margin: .3rem auto; border: .07rem solid var(--line-blue); border-top-color: var(--selected-border); border-radius: 50%; animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
+/* Chaîne qui s'ouvre : rien avant une demi-seconde. */
+.opening { position: absolute; left: 0; right: 0; bottom: 0; height: .06rem; overflow: hidden; background: var(--line-blue); opacity: 0; animation: appear .2s .5s forwards; }
+.opening div { width: 35%; height: 100%; background: var(--violet-light); animation: slide 1.3s ease-in-out infinite; }
+.slow { font-weight: 400; color: var(--soft-text); opacity: 0; animation: appear .3s 6s forwards; }
+@keyframes appear { to { opacity: 1; } }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(286%); } }
 
 .brand { display: flex; align-items: center; cursor: pointer; }
 .brand-logo { border-radius: .2rem; width: .76rem; height: .72rem; margin-right: .16rem; }

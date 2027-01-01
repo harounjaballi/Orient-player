@@ -333,6 +333,7 @@ internal val TRANSLATIONS: Map<String, Pair<String, String>> = mapOf(
     "Sous-titre #%1" to ("Subtitle #%1" to "ترجمة %1"),
     "Reconnexion automatique au flux (%1/3)…" to ("Reconnecting (%1/3)…" to "إعادة الاتصال (%1/3)…"),
     "Flux temporairement indisponible (%1)" to ("Stream temporarily unavailable (%1)" to "البث غير متاح مؤقتا (%1)"),
+    "La chaîne met du temps à répondre" to ("The channel is slow to respond" to "القناة تتأخر في الاستجابة"),
     "Chargement de la vidéo…" to ("Loading…" to "جار التحميل…"),
     "Erreur de flux" to ("Stream error" to "خطأ في البث"),
     "Erreur de lecture" to ("Playback error" to "خطأ في التشغيل"),

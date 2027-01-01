@@ -485,9 +485,17 @@ document.addEventListener('visibilitychange', () => { if (!tuned) return; if (do
 
 function drawState(box: HTMLElement, state: PlayerState) {
   empty(box)
+  // Ouverture : une barre fine en bas, puis un mot si la chaîne tarde. Le CSS règle les deux attentes.
+  const old = box.parentNode!.querySelector('.opening')
+  if (old) old.parentNode!.removeChild(old)
   if (state === 'playing' || state === 'idle') return
-  if (state !== 'failed') box.appendChild(el('div', 'spinner'))
-  box.appendChild(el('div', '', t(state === 'loading' ? 'Chargement…' : state === 'retrying' ? 'La chaîne revient…' : 'Cette chaîne ne répond pas. OK pour réessayer.')))
+  if (state === 'loading') {
+    box.parentNode!.appendChild(el('div', 'opening', el('div')))
+    box.appendChild(el('div', 'slow', t('La chaîne met du temps à répondre')))
+    return
+  }
+  if (state === 'retrying') box.appendChild(el('div', 'spinner'))
+  box.appendChild(el('div', '', t(state === 'retrying' ? 'La chaîne revient…' : 'Cette chaîne ne répond pas. OK pour réessayer.')))
 }
 
 // --- PAGE TV EN DIRECT ---
@@ -650,7 +658,9 @@ class PlayerScreen implements Screen {
     this.banner.appendChild(el('div', 'banner-end', clock(), el('div', 'soft small', t('OK : chaînes   → : options'))))
     this.banner.style.display = ''
     clearTimeout(this.bannerTimer)
-    this.bannerTimer = window.setTimeout(() => { this.banner.style.display = 'none' }, 5_000)
+    // Le nom reste tant que la chaîne s'ouvre.
+    const hide = () => { if (live.state === 'loading') this.bannerTimer = window.setTimeout(hide, 1_000); else this.banner.style.display = 'none' }
+    this.bannerTimer = window.setTimeout(hide, 5_000)
   }
 
   private openMenu() {
