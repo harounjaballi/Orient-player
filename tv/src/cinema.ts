@@ -1,23 +1,39 @@
-import { type Catalog, type Channel } from './catalog.ts'
+import { isAdult, type Catalog, type Channel } from './catalog.ts'
+import { categoryIcon, icon, type IconName } from './icons.ts'
 import { language, t } from './i18n.ts'
 import type { Key } from './keys.ts'
+import { isLocked, layoutOf, options, setOption, visible } from './options.ts'
+import { OptionsPanel } from './panel.ts'
 import { FilmPlayer, type FilmState } from './player.ts'
 import { read, write } from './store.ts'
 import { fold, imageSize, loadShelf, movieDetails, seriesDetails, type Details, type Episode, type Kind, type Shelf, type Title } from './titles.ts'
 import { Buttons, el, empty, Grid, List, picture, Rail, setText } from './ui.ts'
 
-export interface Screen { element: HTMLElement; onKey(key: Key): void; onLeave?(): void; onShow?(): void; onText?(letter: string): void }
-export type Tab = 'home' | 'live' | 'movie' | 'series' | 'favorites' | 'search' | 'settings'
+/** keepsPlaying : la chaîne en cours continue sur cet écran. */
+export interface Screen { element: HTMLElement; keepsPlaying?: boolean; onKey(key: Key): void; onLeave?(): void; onShow?(): void; onText?(letter: string): void; now?(): Now | null; control?(action: string, ms: number): boolean }
+/** Ce qui est en lecture, pour la télécommande du téléphone. Durées en millisecondes. */
+export type Now = { key: string; title: string; subtitle: string; live: boolean; running: boolean; position: number; duration: number; next: boolean }
+export type Hint = { icon?: IconName; text?: string; bare?: boolean; label: string; key: Key }
+export type Tab = 'home' | 'live' | 'guide' | 'radio' | 'movie' | 'series' | 'favorites' | 'search' | 'settings'
 /** Ce que la page met sous les onglets. onKey rend faux quand la touche n'a pas d'effet : la page peut alors s'en servir. */
 export interface Body { element: HTMLElement; onKey(key: Key): boolean; focus(on: boolean): void; onLeave?(): void; onShow?(): void; onText?(letter: string): void }
 export interface Host {
   show(screen: Screen): void
   isShown(screen: Screen): boolean
-  page(tab: Tab, body: Body): Screen
+  page(tab: Tab, body: Body, hints?: Hint[]): Screen
+  footer(hints: Hint[], className?: string): HTMLElement
+  guard(item: { adult: boolean; name: string }, action: () => void): void
+  wifi(): HTMLElement
+  addPlaylist(): void
+  openRemote(): void
+  choosePlaylist(): void
+  mac(): string
+  date(): string
+  isOnline(): boolean
   open(tab: Tab): void
   loading(text: string): Screen
   popup(title: string, text: string, labels: string[], onPick: (index: number) => void): void
-  brand(): HTMLElement
+  brand(tagline?: boolean): HTMLElement
   clock(): HTMLElement
   logo(channel: Channel): HTMLElement
   playChannel(channel: Channel): void
@@ -75,26 +91,34 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
   const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60))
 
   // --- CARTES ---
-  const heart = (key: string) => (host.isFavorite(key) ? el('div', 'badge star', '★') : null)
   function drawCard(cell: HTMLElement, card: Card) {
-    if (isTitle(card)) {
-      cell.appendChild(picture(imageSize(card.poster, 'w342'), 'poster', card.name))
-      if (card.rating > 0) cell.appendChild(el('div', 'badge rating', '★ ' + card.rating.toFixed(1)))
-    } else cell.appendChild(el('div', 'poster channel-card', host.logo(card)))
-    const star = heart(card.key)
-    if (star) cell.appendChild(star)
-    cell.appendChild(el('div', 'cell-name', card.name))
+    const inside = el('div', 'card', isTitle(card) ? picture(imageSize(card.poster, 'w342'), 'poster', card.name) : el('div', 'poster channel-card', host.logo(card)), el('div', 'cell-name', card.name))
+    if (isTitle(card) && card.rating > 0) inside.appendChild(el('div', 'badge rating', '★ ' + card.rating.toFixed(1)))
+    inside.appendChild(el('div', 'badge star', isLocked(card) ? icon('lock', 'red-icon') : host.isFavorite(card.key) ? icon('star', 'gold-icon') : icon('star_border', 'star-icon')))
+    cell.appendChild(inside)
   }
-  const openCard = (card: Card, back: Screen) => { if (!isTitle(card)) host.playChannel(card); else if (card.kind === 'movie') movieScreen(card, back); else seriesScreen(card, back) }
+  const openCard = (card: Card, back: Screen) => { if (!isTitle(card)) host.playChannel(card); else host.guard(card, () => (card.kind === 'movie' ? movieScreen(card, back) : seriesScreen(card, back))) }
+
+  // --- LES PLUS REGARDÉS ---
+  type Views = { [key: string]: { count: number; title: Title } }
+  const views = (): Views => read(host.storageKey('views'), {})
+  function countView(title: Title) {
+    const all = views()
+    all[title.key] = { count: (all[title.key] ? all[title.key].count : 0) + 1, title }
+    const keys = Object.keys(all).sort((a, b) => all[b].count - all[a].count)
+    keys.slice(60).forEach((key) => delete all[key])
+    write(host.storageKey('views'), all)
+  }
 
   // --- ACCUEIL ---
   const TILES: { tab: Tab; title: string; text: string }[] = [
-    { tab: 'live', title: 'TV en direct', text: 'Chaînes TV' }, { tab: 'movie', title: 'Films', text: 'Derniers ajouts' }, { tab: 'series', title: 'Séries', text: 'Vos séries préférées' },
+    { tab: 'live', title: 'TV en direct', text: 'Chaînes TV' }, { tab: 'movie', title: 'Films', text: 'Derniers ajouts' }, { tab: 'series', title: 'Séries', text: 'Vos séries préférées' }, { tab: 'radio', title: 'Radios', text: 'Toutes les radios' },
     { tab: 'favorites', title: 'Favoris', text: 'Vos contenus' }, { tab: 'search', title: 'Recherche', text: 'Trouvez facilement' }
   ]
   let tileIndex = 0
+  let homeRecent: { owner: Catalog; titles: Title[] } | null = null
   function homeScreen(): Screen {
-    const tiles = new Rail<typeof TILES[0]>(5, 3.62, (cell, tile) => {
+    const tiles = new Rail<typeof TILES[0]>(6, 3.05, (cell, tile) => {
       const card = el('div', 'tile', el('div', 'tile-name', t(tile.title)), el('div', 'tile-text', t(tile.text)))
       card.style.backgroundImage = `url(carte_${tile.tab}.png)`
       cell.appendChild(card)
@@ -102,75 +126,137 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     tiles.index = tileIndex
     tiles.setItems(TILES)
 
-    const going = new Rail<Progress>(4, 4.5, (cell, item) => {
+    const going = new Rail<Progress>(4, 4.62, (cell, item) => {
       const left = item.duration - item.position
       const line = el('div', 'progress', el('div'))
       ;(line.firstChild as HTMLElement).style.width = (item.duration ? Math.round((100 * item.position) / item.duration) : 0) + '%'
       cell.appendChild(el('div', 'going', picture(imageSize(item.title.poster, 'w342'), 'going-poster', item.title.name),
-        el('div', 'going-text', el('div', 'going-name', item.title.name), item.episode ? el('div', 'soft one-line', `S${item.episode.season} E${item.episode.number}`) : null,
+        el('div', 'going-text', el('div', 'going-name', item.title.name), item.episode ? el('div', 'soft one-line', `S${item.episode.season} E${item.episode.number} • ${item.episode.name}`) : null,
           el('div', 'accent one-line', item.duration ? t('Reste %1 min', String(minutes(left))) : t('Épisode suivant')), line)))
     }, (item) => resume(item, self))
-    const recent = new Rail<Title>(8, 2.26, drawCard, (title) => openCard(title, self))
+    const recent = new Rail<Title>(8, 2.3, (cell, title) => { cell.appendChild(picture(imageSize(title.poster, 'w342'), 'poster', title.name)) }, (title) => openCard(title, self))
     const goingPart = el('div', 'part', el('div', 'part-title', t('Continuer à regarder')), going.element)
-    const recentPart = el('div', 'part', el('div', 'part-title', t('Nouveautés')), recent.element)
+    const recentTitle = el('div', 'part-title', '')
+    const seeAll = el('div', 'see-all', t('Voir tout'), icon('keyboard_arrow_right'))
+    seeAll.addEventListener('click', () => host.open('movie'))
+    const recentPart = el('div', 'part', el('div', 'part-head', recentTitle, seeAll), recent.element)
     const scroller = el('div', 'home-scroll', tiles.element, goingPart, recentPart)
+    const actions = new Buttons([el('span', 'tab-in', icon('qr_code_2'), host.mac()), el('span', 'tab-in', icon('settings_remote')), el('span', 'tab-in', icon('settings')), el('span', 'tab-in', icon('playlist_play'), el('span', 'playlist-name', host.playlistName())), el('span', 'tab-in', icon('add'), t('Ajouter une playlist'))],
+      (index) => [host.addPlaylist, host.openRemote, () => host.open('settings'), host.choosePlaylist, host.addPlaylist][index]())
+    const buttons: HTMLElement[] = [].slice.call(actions.element.children)
+    actions.index = 3
 
-    let zone = 0
+    let zone = 1
     const rails = () => [tiles, going, recent].filter((rail) => rail.items.length > 0)
-    const render = (on = true) => {
-      const shown = rails()
-      zone = Math.min(zone, shown.length - 1)
-      shown.forEach((rail, index) => rail.render(on && index === zone))
-      scroller.style.transform = zone === 2 ? 'translateY(-2.5rem)' : 'none'
-      scroller.classList.toggle('moved', zone === 2)
+    const render = () => {
+      const all = rails()
+      zone = Math.min(zone, all.length)
+      actions.render(zone === 0)
+      all.forEach((rail, index) => rail.render(index === zone - 1))
+      scroller.style.transform = zone === 3 ? 'translateY(-2.3rem)' : 'none'
     }
-    const date = new Date().toLocaleDateString(language === 'ar' ? 'ar-TN' : language, { weekday: 'short', day: 'numeric', month: 'short' })
-    const body: Body = {
-      element: el('div', 'home', el('div', 'hero', el('div', 'hero-title', t('Le meilleur du divertissement')), el('div', 'soft', `${host.playlistName()}  |  ${date}`)), el('div', 'home-window', scroller)),
+    const self: Screen = {
+      element: el('div', 'home', el('div', 'home-art'),
+        el('div', 'top', host.brand(true), el('div', 'spacer'), el('div', 'mac-pill', buttons[0]), host.wifi(), el('div', 'bar-line'), host.clock(), el('div', 'soft date-long', host.date()), el('div', 'gear phone', buttons[1]), el('div', 'gear', buttons[2])),
+        el('div', 'hero', el('div', 'hero-text', el('div', 'hero-title', t('Le meilleur du divertissement')), el('div', 'soft', t('Films • Séries • TV en direct • Radios')), el('div', 'hero-line')), el('div', 'outline', buttons[3]), el('div', 'filled', buttons[4])),
+        el('div', 'home-window', scroller),
+        el('div', 'home-foot', el('div', 'server ' + (host.isOnline() ? 'good' : 'bad'), t(host.isOnline() ? 'Serveur connecté' : 'Pas de connexion Internet, ou serveur injoignable')), host.footer([{ text: 'OK', label: 'Sélectionner', key: 'ok' }, { icon: 'undo', label: 'Retour', key: 'back' }]))),
       onKey(key) {
-        const shown = rails()
-        if (key === 'left') shown[zone].move(-1)
-        else if (key === 'right') shown[zone].move(1)
-        else if (key === 'down') { zone = Math.min(zone + 1, shown.length - 1); render() }
-        else if (key === 'up') { if (zone === 0) return false; zone--; render() }
-        else if (key === 'ok') shown[zone].press()
-        else return false
-        return true
+        const all = rails()
+        if (key === 'back') return host.askExit()
+        if (key === 'up') { zone = Math.max(0, zone - 1); render() }
+        else if (key === 'down') { zone = Math.min(zone + 1, all.length); render() }
+        else if (key === 'left' || key === 'right') { if (zone === 0) actions.move(key === 'left' ? -1 : 1); else all[zone - 1].move(key === 'left' ? -1 : 1) }
+        else if (key === 'ok') { if (zone === 0) actions.press(); else all[zone - 1].press() }
       },
-      focus: (on) => render(on),
       onShow() {
         const all = progress()
-        going.setItems(Object.keys(all).map((key) => all[key]).sort((a, b) => b.at - a.at))
+        going.setItems(Object.keys(all).map((key) => all[key]).filter((item) => !isLocked(item.title)).sort((a, b) => b.at - a.at))
         goingPart.style.display = going.items.length ? '' : 'none'
+        showRecent()
         render()
       }
     }
-    const self = host.page('home', body)
-    recentPart.style.display = 'none'
-    // Les films arrivent après l'accueil : la télé en direct reste utilisable tout de suite.
-    const newest = (shelf: Shelf, count: number) => shelf.titles.slice().sort((a, b) => b.added - a.added).slice(0, count)
-    shelf('movie').then((movies) => shelf('series').then((series) => newest(movies, 14).concat(newest(series, 10)), () => newest(movies, 20)), () => shelf('series').then((series) => newest(series, 20))).then((titles) => {
-      if (!titles.length) return
-      recent.setItems(titles.sort((a, b) => b.added - a.added))
-      recentPart.style.display = ''
-      recent.render(zone === rails().length - 1 && zone > 0 && host.isShown(self) && !!self.element.querySelector('.rail .focused'))
-    }, () => undefined)
+    function showRecent() {
+      const seen = views()
+      const most = Object.keys(seen).map((key) => seen[key]).filter((item) => !isLocked(item.title)).sort((a, b) => b.count - a.count).map((item) => item.title).slice(0, 20)
+      const titles = most.length ? most : homeRecent && homeRecent.owner === host.catalog() ? homeRecent.titles : []
+      setText(recentTitle, t(most.length ? 'Les plus regardés' : 'Nouveautés'))
+      recentPart.style.display = titles.length ? '' : 'none'
+      recent.setItems(titles)
+    }
+    if (!homeRecent || homeRecent.owner !== host.catalog()) {
+      // Les films arrivent après l'accueil : la télé en direct reste utilisable tout de suite.
+      const catalog = host.catalog()
+      const newest = (shelf: Shelf, count: number) => shelf.titles.filter((title) => !title.adult).sort((a, b) => b.added - a.added).slice(0, count)
+      const none = () => [] as Title[]
+      Promise.all([shelf('movie').then((all) => newest(all, 12), none), shelf('series').then((all) => newest(all, 8), none)]).then(([movies, series]) => {
+        homeRecent = { owner: catalog, titles: movies.concat(series).sort((a, b) => b.added - a.added) }
+        if (host.isShown(self)) { showRecent(); render() }
+      })
+    }
     return self
   }
 
   // --- FILMS, SÉRIES, FAVORIS ---
   const ALL = 'Tous', FAVORITES = 'Favoris'
+  type Scope = Kind | 'live' | 'all'
   const chosen: { [kind: string]: string } = {}
-  function gridPage(tab: Tab, groups: { name: string; label: string; items: () => Card[] }[], empties: string): Screen {
-    let zone: 'groups' | 'cards' = 'cards'
-    const groupList: List<typeof groups[0]> = new List(11, 0.84, 'category', (row, group) => {
+  function gridPage(tab: Tab, groups: { name: string; label: string; items: () => Card[] }[], empties: string, searchLabel: string, scope: Scope): Screen {
+    let zone: 'groups' | 'search' | 'cards' | 'side' = 'cards'
+    let hinted = ''
+    const groupList: List<typeof groups[0]> = new List(10, 0.83, 'category', (row, group) => {
       empty(row)
-      if (group.name === chosen[tab]) row.className += ' chosen'
+      const isChosen = group.name === chosen[tab]
+      if (isChosen) row.className += ' chosen'
+      row.appendChild(categoryIcon(group.name[0] === '/' ? group.name.slice(1) : group.name, 'theaters', isAdult(group.name, '')))
       row.appendChild(el('div', 'name', group.label))
-      row.appendChild(el('div', 'count', String(group.items().length)))
-    }, () => pick(), () => focus('groups'))
-    const cards: Grid<Card> = new Grid<Card>(5, 2, 2.56, 4.6, (card) => card.key, drawCard, (card) => openCard(card, self), () => focus('cards'))
+      row.appendChild(el('div', 'count', `(${group.items().length})`))
+      if (isChosen) row.appendChild(icon('keyboard_arrow_right', 'small-icon'))
+    }, () => pick(), () => focus('groups'), groups[groups.length - 1].name === FAVORITES)
+    const cards: Grid<Card> = new Grid<Card>(3, 2, 2.5, 3.66, (card) => card.key, drawCard, (card) => { if (hinted === card.key) openCard(card, self); else { hinted = card.key; focus('cards') } }, () => undefined)
     const nothing = el('div', 'nothing soft', t(empties))
+    const search = el('div', 'panel search-field', icon('search', 'violet-icon'), t(searchLabel))
+    search.addEventListener('click', () => searchScreen(scope))
+    const side = el('div', 'panel card-side')
+    let actions: Buttons | null = null
+    let sideKey = '', timer = 0
+    /** Fiche courte de l'affiche choisie ; le résumé n'est demandé que si la sélection s'arrête. */
+    function drawSide() {
+      const card = cards.item
+      if (card && sideKey === card.key) return
+      sideKey = card ? card.key : ''
+      clearTimeout(timer)
+      empty(side)
+      actions = null
+      if (!card) return
+      const text = el('div', 'side-plot')
+      const facts = el('div', 'side-facts', el('div', 'side-title', card.name))
+      if (isTitle(card)) {
+        if (card.rating) facts.appendChild(el('div', 'gold', '★ ' + card.rating.toFixed(1)))
+        if (card.year) facts.appendChild(el('div', '', String(card.year)))
+      }
+      facts.appendChild(el('div', 'soft', card.category === 'Autres' ? t(card.category) : card.category))
+      const star = el('span', 'tab-in', icon(host.isFavorite(card.key) ? 'star' : 'star_border', 'gold-icon'))
+      actions = new Buttons([el('span', 'tab-in', icon('play_arrow'), t('Regarder')), star], (index) => {
+        if (index === 0) return openCard(card, self)
+        host.toggleFavorite(card.key)
+        sideKey = ''
+        cards.refresh()
+        groupList.render()
+        drawSide()
+        actions!.index = 1
+        focus('side')
+      })
+      side.appendChild(el('div', 'side-head', isTitle(card) ? picture(imageSize(card.poster, 'w342'), 'side-poster', card.name) : el('div', 'side-poster channel-card', host.logo(card)), facts))
+      side.appendChild(text)
+      side.appendChild(actions.element)
+      if (!isTitle(card) || isLocked(card)) return
+      timer = window.setTimeout(() => {
+        const plot = card.kind === 'movie' ? movieDetails(host.catalog().account, card) : seriesDetails(host.catalog(), card).then((found) => found.details)
+        plot.then((details) => { if (sideKey === card.key) setText(text, details.plot) }, () => undefined)
+      }, 700)
+    }
     function fill() {
       const group = groups.filter((item) => item.name === chosen[tab])[0] || groups[0]
       chosen[tab] = group.name
@@ -178,20 +264,26 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
       cards.setItems(items)
       nothing.style.display = items.length ? 'none' : ''
       if (!items.length) zone = 'groups'
+      sideKey = ''
+      drawSide()
     }
-    function focus(next: 'groups' | 'cards' | null) {
+    function focus(next: typeof zone | null) {
       if (next) zone = next
       groupList.setFocused(next === 'groups')
       cards.setFocused(next === 'cards')
+      search.classList.toggle('focused', next === 'search')
+      drawSide()
+      if (actions) actions.render(next === 'side')
+      if (next === 'cards' && cards.item) hinted = cards.item.key
     }
-    function pick() { chosen[tab] = groupList.item!.name; zone = 'cards'; fill(); focus(zone) }
+    function pick() { chosen[tab] = groupList.item!.name; zone = 'cards'; fill(); focus(zone); groupList.render() }
     fill()
     groupList.setItems(groups, groups.map((item) => item.name).indexOf(chosen[tab]))
     focus(zone)
     const self = host.page(tab, {
-      element: el('div', 'columns', el('div', 'panel', groupList.element), el('div', 'panel cards', cards.element, nothing)),
+      element: el('div', 'columns', el('div', 'panel side-list', groupList.element), el('div', 'card-list', search, el('div', 'panel cards', cards.element, nothing)), side),
       onKey(key) {
-        if (key === 'back' && zone === 'cards') { focus('groups'); return true }
+        if (key === 'back' && zone !== 'groups') { focus(zone === 'side' ? 'cards' : 'groups'); return true }
         if (zone === 'groups') {
           if (key === 'up') return groupList.move(-1)
           if (key === 'down') groupList.move(1)
@@ -201,22 +293,40 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
           else return false
           return true
         }
-        if (key === 'up') return cards.move(0, -1)
-        if (key === 'down') cards.move(0, 1)
+        if (zone === 'search') {
+          if (key === 'ok') searchScreen(scope)
+          else if (key === 'down') { if (cards.items.length) focus('cards') }
+          else if (key === 'left') focus('groups')
+          else return key !== 'up' && key !== 'back'
+          return true
+        }
+        if (zone === 'side') {
+          if (key === 'left') { if (actions!.index > 0) actions!.move(-1); else focus('cards') }
+          else if (key === 'right') actions!.move(1)
+          else if (key === 'ok') actions!.press()
+          else return key !== 'up'
+          return true
+        }
+        if (key === 'up') { if (!cards.move(0, -1)) focus('search') }
+        else if (key === 'down') cards.move(0, 1)
         else if (key === 'chup' || key === 'chdown') cards.move(0, key === 'chup' ? -2 : 2)
-        else if (key === 'right') cards.move(1, 0)
-        else if (key === 'left') { if (!cards.move(-1, 0)) focus('groups') }
-        else if (key === 'ok') { if (cards.item) openCard(cards.item, self) }
+        else if (key === 'right') { if (!cards.move(1, 0)) { focus('side'); return true } }
+        else if (key === 'left') { if (!cards.move(-1, 0)) { focus('groups'); return true } }
+        else if (key === 'ok') { if (cards.item) openCard(cards.item, self); return true }
         else return false
+        if (zone === 'cards') focus('cards')
         return true
       },
       focus: (on) => focus(on ? zone : null),
       onShow() {
         // Un favori a pu changer sur la fiche.
-        if (chosen[tab] === FAVORITES || tab === 'favorites') { const at = cards.index; fill(); cards.setItems(cards.items, at); focus(zone) } else cards.refresh()
+        if (chosen[tab] === FAVORITES || tab === 'favorites') { const at = cards.index; fill(); cards.setItems(cards.items, at) } else cards.refresh()
+        sideKey = ''
+        focus(zone)
         groupList.render()
-      }
-    })
+      },
+      onLeave: () => clearTimeout(timer)
+    }, [{ text: 'OK', label: 'Ouvrir la fiche', key: 'ok' }, { icon: 'undo', label: 'Retour', key: 'back' }, { text: 'CH+', label: 'Page précédente', key: 'chup' }, { text: 'CH-', label: 'Page suivante', key: 'chdown' }])
     return self
   }
 
@@ -224,11 +334,20 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     withShelves([kind], ([own]) => {
       const byName: { [name: string]: Title[] } = Object.create(null)
       for (const title of own.titles) (byName[title.category] = byName[title.category] || []).push(title)
+      const all = own.categories.map((item) => item.name), names = visible(all, layoutOf(host.storageKey('layout_' + kind)))
+      const kept = names.length === all.length ? own.titles : own.titles.filter((title) => names.indexOf(title.category) >= 0)
       return gridPage(kind, [
-        { name: ALL, label: t(ALL), items: () => own.titles }, { name: FAVORITES, label: t(FAVORITES), items: () => own.titles.filter((title) => host.isFavorite(title.key)) },
-        ...own.categories.map(({ name }) => ({ name: '/' + name, label: name === 'Autres' ? t(name) : name, items: () => byName[name] }))
-      ], own.titles.length ? 'Aucun favori pour le moment' : 'Cette playlist ne contient rien ici')
+        { name: ALL, label: t(ALL), items: () => kept },
+        ...names.map((name) => ({ name: '/' + name, label: name === 'Autres' ? t(name) : name, items: () => byName[name] })),
+        { name: FAVORITES, label: t(FAVORITES), items: () => own.titles.filter((title) => host.isFavorite(title.key)) }
+      ], own.titles.length ? 'Aucun favori pour le moment' : 'Cette playlist ne contient rien ici', kind === 'movie' ? 'Rechercher un film' : 'Rechercher une série', kind)
     }, () => shelfScreen(kind))
+  }
+  /** Noms des catégories, pour les masquer ou les ranger. */
+  function categoryNames(kind: Kind, done: (names: string[]) => void) {
+    const waiting = host.loading(t('Chargement des films et séries…'))
+    host.show(waiting)
+    shelf(kind).then((own) => { if (host.isShown(waiting)) done(own.categories.map((item) => item.name)) }, () => { if (host.isShown(waiting)) host.open('settings') })
   }
 
   function favoritesScreen() {
@@ -238,15 +357,19 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
       return gridPage('favorites', [
         { name: ALL, label: t(ALL), items: () => [...channels(), ...films(), ...shows()] }, { name: 'live', label: t('Chaînes TV'), items: channels },
         { name: 'movie', label: t('Films'), items: films }, { name: 'series', label: t('Séries'), items: shows }
-      ], 'Aucun favori pour le moment')
+      ], 'Aucun favori pour le moment', 'Rechercher', 'all')
     }, favoritesScreen)
   }
 
   // --- RECHERCHE ---
   const LATIN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', ARABIC = 'ابتثجحخدذرزسشصضطظعغفقكلمنهويةىءأإآ'
-  function searchScreen() {
-    withShelves(['movie', 'series'], ([movies, series]) => {
-      const everything: Card[] = [...host.catalog().channels, ...movies.titles, ...series.titles]
+  let setSearch: ((text: string) => boolean) | null = null
+  /** Texte écrit sur le téléphone. */
+  function remoteSearch(text: string) { if (!setSearch || !setSearch(text)) searchScreen('all', text) }
+  function searchScreen(scope: Scope, first = '') {
+    const kinds: Kind[] = scope === 'live' ? [] : scope === 'all' ? ['movie', 'series'] : [scope]
+    withShelves(kinds, (found) => {
+      const everything: Card[] = ([] as Card[]).concat(scope === 'live' || scope === 'all' ? host.catalog().channels : [], ...found.map((own) => own.titles))
       let folded: string[] | null = null
       let text = ''
       let zone: 'keys' | 'cards' = 'keys'
@@ -255,11 +378,14 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
       const box = el('div', 'search-box')
       const count = el('div', 'soft search-count')
       const keys: Grid<string> = new Grid<string>(6, 8, 0.86, 0.8, (key) => key, (cell, key) => cell.appendChild(el('div', 'letter', key === ' ' ? '␣' : key)), (key) => type(key), () => focus('keys'))
-      const cards: Grid<Card> = new Grid<Card>(4, 2, 2.72, 4.6, (card) => card.key, drawCard, (card) => openCard(card, self), () => focus('cards'))
+      const cards: Grid<Card> = new Grid<Card>(5, 2, 2.5, 3.98, (card) => card.key, drawCard, (card) => openCard(card, self), () => focus('cards'))
       const letters = () => keys.setItems([...(arabic ? ARABIC : LATIN).split(''), ' ', '⌫', arabic ? 'ABC' : 'ع'], keys.index)
       function type(key: string) {
         if (key === 'ABC' || key === 'ع') { arabic = !arabic; keys.index = 0; letters(); return }
-        text = key === '⌫' ? text.slice(0, -1) : (text + key).slice(0, 40)
+        change(key === '⌫' ? text.slice(0, -1) : text + key)
+      }
+      function change(next: string) {
+        text = next.slice(0, 40)
         setText(box, text || t('Tapez au moins 2 lettres'))
         box.classList.toggle('soft', !text)
         clearTimeout(timer)
@@ -305,9 +431,35 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
         onShow: () => cards.refresh(),
         onLeave: () => clearTimeout(timer)
       })
+      setSearch = (next) => { if (!host.isShown(self)) return false; change(next); return true }
+      if (first) change(first)
       return self
-    }, searchScreen)
+    }, () => searchScreen(scope, first))
   }
+
+  // --- FAVORIS VUS DU TÉLÉPHONE ---
+  async function remoteFavorites() {
+    const [movies, series] = await Promise.all((['movie', 'series'] as Kind[]).map((kind) => shelf(kind).then((own) => own.titles, () => [] as Title[])))
+    const item = (type: string, image: (card: any) => string) => (card: Card) => ({ type, id: card.key, name: card.name, image: image(card) })
+    const only = (cards: Card[]) => cards.filter((card) => host.isFavorite(card.key) && !isLocked(card))
+    return [...only(host.catalog().channels).map(item('channel', (card) => card.logo)), ...only(movies).map(item('movie', (card) => imageSize(card.poster, 'w185'))), ...only(series).map(item('series', (card) => imageSize(card.poster, 'w185')))].slice(0, 100)
+  }
+  function remoteOpen(type: string, key: string): boolean {
+    if (type === 'channel') {
+      const channel = host.catalog().channels.filter((item) => item.key === key)[0]
+      if (channel) host.playChannel(channel)
+      return !!channel
+    }
+    if (type !== 'movie' && type !== 'series') return false
+    shelf(type).then((own) => { const title = own.titles.filter((item) => item.key === key)[0]; if (title) openCard(title, homeScreen()) }, () => undefined)
+    return true
+  }
+
+  // --- INTRO DES SÉRIES ---
+  /** Début et fin de l'intro, en secondes. Notés une fois par série, ils servent à tous ses épisodes. */
+  type Intro = { start: number; end: number }
+  const intros = (): { [key: string]: Intro } => read(host.storageKey('intros'), {})
+  function setIntro(key: string, intro: Intro | null) { const all = intros(); if (intro) all[key] = intro; else delete all[key]; write(host.storageKey('intros'), all) }
 
   // --- FICHES ---
   function describe(title: Title, details: Details, seasons = 0) {
@@ -319,6 +471,7 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     ]
   }
   const fillWith = (box: HTMLElement, children: (HTMLElement | null)[]) => { empty(box); for (const child of children) if (child) box.appendChild(child) }
+  const withIcon = (name: IconName, label: string) => el('span', 'tab-in', icon(name), label)
   const favoriteLabel = (key: string) => t(host.isFavorite(key) ? 'Retirer des favoris' : 'Ajouter aux favoris')
 
   function movieScreen(title: Title, back: Screen) {
@@ -331,10 +484,12 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     const play = (from: number) => host.show(filmScreen(title, [], 0, from, () => host.show(self)))
     function drawButtons(at = 0) {
       const saved = progress()[title.key]
-      const labels = saved ? [t('Reprendre à %1', clockOf(saved.position)), t('Depuis le début')] : [t('Regarder')]
+      const labels = saved ? [withIcon('play_arrow', t('Reprendre à %1', clockOf(saved.position))), withIcon('replay', t('Depuis le début'))] : [withIcon('play_arrow', t('Regarder'))]
       actions = saved ? [() => play(saved.position), () => play(0)] : [() => play(0)]
-      labels.push(favoriteLabel(title.key))
-      actions.push(() => { host.toggleFavorite(title.key); drawButtons(actions.length - 1) })
+      labels.push(withIcon(host.isFavorite(title.key) ? 'star' : 'star_border', favoriteLabel(title.key)))
+      actions.push(() => { const own = actions.length - 2; host.toggleFavorite(title.key); drawButtons(own) })
+      labels.push(withIcon('arrow_back', t('Retour')))
+      actions.push(() => host.show(back))
       buttons = new Buttons(labels, (index) => actions[index]())
       buttons.index = at
       buttons.render(true)
@@ -343,7 +498,7 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     }
     const self: Screen = {
       element: el('div', 'details', backdrop, el('div', 'top', host.brand(), host.clock()),
-        el('div', 'columns', picture(imageSize(title.poster, 'w500'), 'big-poster', title.name), el('div', 'details-text', el('div', 'title', title.name), text, buttonBox))),
+        el('div', 'columns', el('div', 'details-text', el('div', 'title', title.name), text, buttonBox), picture(imageSize(title.poster, 'w500'), 'big-poster', title.name))),
       onKey(key) {
         if (key === 'left') buttons.move(-1)
         else if (key === 'right') buttons.move(1)
@@ -447,9 +602,37 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     const message = el('div', 'message')
     const name = el('div', 'side-name'), under = el('div', 'soft one-line')
     const place = el('div', 'film-time'), length = el('div', 'film-time'), done = el('div'), line = el('div', 'progress film-line', done), sign = el('div', 'film-sign')
-    const banner = el('div', 'banner film', el('div', 'film-head', el('div', 'banner-text', name, under), host.clock()), el('div', 'film-bar', sign, place, line, length))
-    const element = el('div', 'player', message, banner)
+    const banner = el('div', 'banner film', el('div', 'film-head', el('div', 'banner-text', name, under), host.clock()), el('div', 'film-bar', sign, place, line, length), el('div', 'soft small film-help', t('OK : pause   ← → : avancer   ↓ : options (son, sous-titres, intro)')))
+    const skip = el('div', 'skip-intro', icon('skip_next'), t('Passer l’intro'), el('div', 'badge-key ok', 'OK'))
+    skip.style.display = 'none'
+    skip.addEventListener('click', () => skipIntro())
+    const element = el('div', 'player', message, banner, skip)
     const player = new FilmPlayer(videoHolder, onState)
+    let panel: OptionsPanel | null = null
+    const closePanel = () => { if (panel) { panel.element.remove(); panel = null } }
+    let isCounted = false
+    // L'intro déjà passée ne revient pas si le client recule exprès.
+    let isPassed = false
+    const canSkip = () => skip.style.display !== 'none'
+    function skipIntro() { const intro = intros()[title.key]; isPassed = true; skip.style.display = 'none'; if (intro) seekTo(intro.end, 0) }
+    function watchIntro() {
+      const intro = episodes.length && options.intro !== 'off' && !isPassed ? intros()[title.key] : null
+      const isInside = !!intro && player.state === 'playing' && target < 0 && player.position >= intro.start && player.position < intro.end - 1
+      if (isInside && options.intro === 'auto') return skipIntro()
+      skip.style.display = isInside ? '' : 'none'
+    }
+    /** Lignes du panneau : OK prend l'endroit actuel, gauche et droite corrigent de 5 secondes. */
+    function introRows() {
+      const draft = intros()[title.key] || { start: 0, end: 0 }
+      const change = (next: Intro) => { draft.start = Math.max(0, next.start); draft.end = Math.max(0, next.end); setIntro(title.key, draft.end > draft.start ? draft : null); isPassed = true }
+      const names: { [mode: string]: string } = { button: 'Proposer de passer', auto: 'Passer automatiquement', off: 'Ne pas passer' }
+      const modes = Object.keys(names)
+      return [
+        { label: 'Début de l’intro', value: () => clockOf(draft.start), pick: () => change({ start: player.position, end: draft.end }), adjust: (way: number) => change({ start: draft.start + way * 5, end: draft.end }) },
+        { label: 'Fin de l’intro', value: () => (draft.end > draft.start ? clockOf(draft.end) : t('OK pour marquer ici')), pick: () => change({ start: draft.start, end: player.position }), adjust: (way: number) => change({ start: draft.start, end: draft.end + way * 5 }) },
+        { label: 'Intro', value: () => t(names[options.intro]), pick: () => setOption('intro', modes[(modes.indexOf(options.intro) + 1) % modes.length]) }
+      ]
+    }
     let target = -1, seekTimer = 0, hideTimer = 0, presses = 0, lastPress = 0, lastSave = Date.now()
     const episode = () => episodes[at] || null
     const url = () => (episode() ? episode()!.url : title.url)
@@ -461,9 +644,11 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
       setText(sign, state === 'paused' ? '❚❚' : '▶')
       if (state === 'loading') { message.appendChild(el('div', 'spinner')); message.appendChild(el('div', '', t('Chargement…'))) }
       if (state === 'failed') message.appendChild(el('div', '', t('Lecture impossible sur cet appareil. OK pour réessayer.')))
+      if (state === 'playing' && !isCounted) { isCounted = true; countView(title) }
       if (state === 'ended') {
+        closePanel()
         saveProgress(title, episode(), episodes[at + 1] || null, 1, 1)
-        if (episodes[at + 1]) go(at + 1); else leave()
+        if (episodes[at + 1] && options.autoNext) go(at + 1); else leave()
       } else showBanner()
     }
     function showBanner() {
@@ -481,7 +666,7 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
       setText(length, player.duration ? clockOf(player.duration) : '')
       done.style.width = (player.duration ? Math.min(100, (100 * now) / player.duration) : 0) + '%'
     }
-    function go(next: number, start = 0) { at = next; target = -1; player.play(url(), start); showBanner() }
+    function go(next: number, start = 0) { at = next; target = -1; isPassed = false; skip.style.display = 'none'; player.play(url(), start); showBanner() }
     /** Rester appuyé avance de plus en plus vite ; le film ne saute qu'une fois la touche relâchée. */
     function seekBy(way: number) {
       if (!player.duration) return showBanner()
@@ -498,7 +683,7 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     }
     line.addEventListener('click', (event) => { const box = line.getBoundingClientRect(); if (player.duration) seekTo((player.duration * ((event as MouseEvent).clientX - box.left)) / box.width, 0) })
     element.addEventListener('click', (event) => { if (event.target === element) { player.toggle(); showBanner() } })
-    const ticker = setInterval(() => { if (banner.style.display !== 'none') draw(); if (player.state === 'playing' && Date.now() - lastSave > 10_000) save() }, 500)
+    const ticker = setInterval(() => { if (banner.style.display !== 'none') draw(); watchIntro(); if (player.state === 'playing' && Date.now() - lastSave > 10_000) save() }, 500)
     const onVisibility = () => { if (document.hidden) { save(); player.stop() } else player.play(url(), player.position) }
     return {
       element,
@@ -508,7 +693,14 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
         go(at, from)
       },
       onKey(key) {
+        if (panel) { if (!panel.onKey(key)) closePanel(); return }
         if (key === 'back' || key === 'stop') return leave()
+        if (key === 'ok' && canSkip()) return skipIntro()
+        if (key === 'down') {
+          panel = new OptionsPanel(player, [{ label: 'Favori', value: () => t(host.isFavorite(title.key) ? 'Oui' : 'Non'), pick: () => host.toggleFavorite(title.key) }, { label: 'Depuis le début', value: () => '', pick: () => { closePanel(); go(at) } }, ...(episodes.length ? introRows() : [])])
+          element.appendChild(panel.element)
+          return
+        }
         if (key === 'left' || key === 'rewind') return seekBy(-1)
         if (key === 'right' || key === 'forward') return seekBy(1)
         if (key === 'chup' && episodes[at + 1]) { save(); return go(at + 1) }
@@ -516,6 +708,18 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
         if (key === 'ok' && player.state === 'failed') return go(at, player.position)
         if (key === 'ok' || key === 'playpause' || (key === 'play' && player.state === 'paused') || (key === 'pause' && player.state === 'playing')) player.toggle()
         showBanner()
+      },
+      now() {
+        const current = episode()
+        return { key: title.key, title: title.name, subtitle: current ? `S${current.season} E${current.number}  ${current.name}` : String(title.year || ''), live: false, running: player.state === 'playing', position: Math.round((target >= 0 ? target : player.position) * 1000), duration: Math.round(player.duration * 1000), next: !!episodes[at + 1] }
+      },
+      control(action, ms) {
+        if (action === 'menu') this.onKey('down')
+        else if (action === 'play_pause') { player.toggle(); showBanner() }
+        else if (action === 'seek_by' || action === 'seek_to') { if (!player.duration) return false; seekTo(action === 'seek_to' ? ms / 1000 : (target >= 0 ? target : player.position) + ms / 1000, 400) }
+        else if (action === 'next' && episodes[at + 1]) { save(); go(at + 1) }
+        else return false
+        return true
       },
       onLeave() {
         save()
@@ -529,7 +733,7 @@ export function createCinema(host: Host, videoHolder: HTMLElement) {
     }
   }
 
-  return { homeScreen, shelfScreen, favoritesScreen, searchScreen }
+  return { homeScreen, shelfScreen, favoritesScreen, searchScreen, categoryNames, remoteSearch, remoteFavorites, remoteOpen }
 }
 
 const EMPTY: Details = { backdrop: '', poster: '', plot: '', cast: '', director: '', genre: '', country: '', year: 0, rating: 0, minutes: 0 }

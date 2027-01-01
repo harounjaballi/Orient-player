@@ -256,7 +256,7 @@ private fun OrientHeader(currentTab: OrientNavTab, tabTitle: (OrientNavTab) -> S
                 add(OrientNavTab.FAVORITES to Icons.Default.Favorite)
             }
             tabs.forEach { (tab, icon) ->
-                NavItem(icon, tabTitle(tab), selected = tab == currentTab) { onSelectTab(tab) }
+                NavItem(icon, tabTitle(tab), selected = tab == currentTab, space = if (tabs.size > 5) 10.dp else 15.dp) { onSelectTab(tab) }
             }
         }
         Spacer(modifier = Modifier.weight(1f))
@@ -302,7 +302,7 @@ internal fun BrandName(size: TextUnit, playerBrush: Brush = SolidColor(BrandViol
 }
 
 @Composable
-private fun NavItem(icon: ImageVector, label: String, selected: Boolean = false, onClick: () -> Unit) {
+private fun NavItem(icon: ImageVector, label: String, selected: Boolean = false, space: Dp = 15.dp, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -314,7 +314,7 @@ private fun NavItem(icon: ImageVector, label: String, selected: Boolean = false,
                 else Modifier
             )
             .tvClickable(CircleShape, onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 9.dp)
+            .padding(horizontal = space, vertical = 9.dp)
     ) {
         Icon(icon, contentDescription = null, tint = if (selected) Color.White else SoftText, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(8.dp))

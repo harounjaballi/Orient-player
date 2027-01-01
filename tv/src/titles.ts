@@ -1,8 +1,8 @@
-import { ADULT, api, type Catalog, type Xtream } from './catalog.ts'
+import { api, isAdult, type Catalog, type Xtream } from './catalog.ts'
 
 export type Kind = 'movie' | 'series'
 /** Un film ou une série. Le résumé n'est pas gardé ici : 50 000 résumés rempliraient la mémoire d'une télé. */
-export type Title = { key: string; kind: Kind; id: string; name: string; category: string; poster: string; rating: number; year: number; added: number; url: string }
+export type Title = { key: string; kind: Kind; id: string; name: string; category: string; poster: string; rating: number; year: number; added: number; url: string; adult: boolean }
 export type Episode = { id: string; season: number; number: number; name: string; url: string; minutes: number }
 export type Details = { backdrop: string; poster: string; plot: string; cast: string; director: string; genre: string; country: string; year: number; rating: number; minutes: number }
 export type Shelf = { titles: Title[]; categories: { name: string; count: number }[] }
@@ -30,14 +30,13 @@ export async function loadShelf(catalog: Catalog, kind: Kind): Promise<Shelf> {
     return {
       key: (movie ? 'f' : 's') + id, kind, id, name, category: names[item.category_id] || 'Autres', poster: String((movie ? item.stream_icon : item.cover) || ''),
       rating: Number(item.rating) || 0, year: Number(item.year) || yearIn(item.releaseDate || item.release_date) || yearIn(name),
-      added: Number(movie ? item.added : item.last_modified) || 0, url: movie ? `${folder}${id}.${item.container_extension || 'mp4'}` : ''
+      added: Number(movie ? item.added : item.last_modified) || 0, url: movie ? `${folder}${id}.${item.container_extension || 'mp4'}` : '', adult: String(item.is_adult) === '1' || isAdult(names[item.category_id] || '', name)
     }
   })
   return shelve(titles, groups.map((group) => String(group.category_name)))
 }
 
-function shelve(all: Title[], order: string[]): Shelf {
-  const titles = all.filter((title) => !ADULT.test(title.category) && !ADULT.test(title.name))
+function shelve(titles: Title[], order: string[]): Shelf {
   const counts: { [name: string]: number } = Object.create(null)
   const names = order.slice()
   for (const title of titles) {

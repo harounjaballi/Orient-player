@@ -3,8 +3,8 @@
 Une seule application pour trois marques : Samsung (Tizen), LG (webOS) et Hisense (VIDAA).
 Elle utilise le même panel, la même activation par adresse MAC et les mêmes playlists que l'application Android.
 
-**Dans cette version :** accueil, films, séries, « Continuer à regarder », nouveautés, favoris, recherche, activation, playlists du panel, TV en direct, programme en cours et suivant, liste par-dessus la vidéo, numéro de chaîne, chaîne d'avant (0), reprise en direct après une coupure, français, anglais et arabe.
-**Pas encore :** radios, guide en grille, choix de la langue audio et des sous-titres, playlists Stalker. Les bouquets adultes sont cachés.
+**Dans cette version :** même présentation que l'application Android. Accueil, TV en direct avec petite vidéo, guide TV en grille, films, séries, radios, favoris, recherche, « Continuer à regarder », les plus regardés, historique, numéros de chaîne, reprise en direct après une coupure, langue du son et sous-titres, minuterie, code parental (0000 au début), bouquets à masquer et à ranger, 3 thèmes, diagnostic, rappel de fin d'abonnement, messages du panel (bandeau pendant une vidéo, fenêtre ensuite), téléphone comme télécommande, intro des séries à passer, français, anglais et arabe.
+**Pas dans cette version :** playlists Stalker, replay, lecteur VLC (la télé utilise le sien).
 
 Chaque télé, chaque émulateur et chaque navigateur crée un vrai appareil dans le panel, avec l'essai gratuit.
 
@@ -15,7 +15,11 @@ Chaque télé, chaque émulateur et chaque navigateur crée un vrai appareil dan
 3. Ouvrez http://localhost:8080 dans Chrome.
 
 Touches : flèches, Entrée (OK), Échap (Retour), Page précédente et suivante (CH+ et CH-), chiffres. La souris marche aussi.
-Pendant un film : Entrée pour la pause, gauche et droite pour reculer ou avancer, Échap pour revenir.
+TV en direct : Entrée montre la chaîne dans la petite vidéo, Entrée encore l'ouvre en plein écran. En plein écran, la flèche droite ouvre les options.
+Pendant un film : Entrée pour la pause, gauche et droite pour reculer ou avancer, bas pour les options, Échap pour revenir.
+Intro d'une série : pendant un épisode, ouvrez les options (bas), allez à la fin de l'intro et appuyez sur OK sur « Fin de l'intro ». Le bouton « Passer l'intro » apparaît alors dans les autres épisodes.
+Téléphone : icône de télécommande sur l'accueil, puis scannez le QR code. Le téléphone et la télé doivent avoir Internet, mais pas forcément le même Wi-Fi.
+Si la fenêtre noire dit qu'une ancienne version est ouverte, fermez toutes les fenêtres noires et recommencez.
 Fermez la fenêtre noire après l'essai : elle rend l'application visible à tout le Wi-Fi.
 
 ## 2. LG

@@ -1,5 +1,6 @@
 // Pour les essais : ouvre l'application dans un navigateur de PC ou sur une télé VIDAA du même Wi-Fi.
 // Usage : node serveur.mjs [port]. À arrêter après l'essai : tout appareil du Wi-Fi peut s'en servir.
+import { exec } from 'node:child_process'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
@@ -58,7 +59,11 @@ http.createServer((request, response) => {
   if (!file.startsWith(folder + path.sep) || !existsSync(file) || !statSync(file).isFile()) { response.writeHead(404); return response.end() }
   response.writeHead(200, { 'content-type': types[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' })
   createReadStream(file).pipe(response)
+}).on('error', (error) => {
+  console.error(error.code === 'EADDRINUSE' ? '\nUNE ANCIENNE VERSION EST ENCORE OUVERTE.\nFermez toutes les autres fenetres noires, puis recommencez.\n' : error.message)
+  process.exit(1)
 }).listen(port, () => {
+  if (process.argv.includes('ouvrir')) exec(`start "" http://localhost:${port}`)
   console.log(`Sur ce PC :  http://localhost:${port}`)
   for (const list of Object.values(networkInterfaces())) for (const item of list || []) if (item.family === 'IPv4' && !item.internal) console.log(`Sur la télé : http://${item.address}:${port}`)
 })

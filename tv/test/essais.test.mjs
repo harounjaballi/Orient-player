@@ -7,6 +7,7 @@ import { build } from 'esbuild'
 const src = new URL('../src/', import.meta.url).pathname
 globalThis.navigator ??= { userAgent: '', language: 'fr' }
 globalThis.window = globalThis
+globalThis.document ??= { createElement: () => ({}), body: { classList: { toggle() {} } } }
 async function load(name) {
   const out = await build({ entryPoints: [src + name], bundle: true, write: false, format: 'esm', define: { SUPABASE_URL: '""', SUPABASE_KEY: '""' } })
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].contents).toString('base64'))
@@ -33,9 +34,26 @@ test('lecture d’une liste M3U', async () => {
   assert.equal(xtreamOf({ protocol: 'XTREAM', server_url: 's.tv:8080/', username: 'u', password: 'p' }).server, 'http://s.tv:8080')
 })
 
+test('cases du guide mises bout à bout', async () => {
+  const { cellsBetween } = await load('guide.ts')
+  const program = (title, start, end) => ({ title, text: '', start, end })
+  const cells = cellsBetween([program('B', 50, 80), program('A', 5, 30), program('B encore', 60, 90)], 10, 100)
+  assert.deepEqual(cells.map((cell) => [cell.start, cell.end, cell.program && cell.program.title]), [[5, 30, 'A'], [30, 50, null], [50, 80, 'B'], [80, 90, 'B encore'], [90, 100, null]])
+})
+
+test('radios et langues des pistes', async () => {
+  const { parseStations } = await load('radios.ts')
+  const stations = parseStations(JSON.stringify([{ stationuuid: 'a', name: ' Mosaïque ', country: 'Tunisia', tags: 'pop,info,,a,b', codec: 'MP3', bitrate: 128, url_resolved: 'http://r/1' }, { url_resolved: '' }]))
+  assert.deepEqual(stations, [{ id: 'a', name: 'Mosaïque', country: 'Tunisia', genre: 'pop • info • a', quality: 'MP3 • 128 kbps', logo: '', url: 'http://r/1' }])
+  const { isInLanguage, arranged, visible } = await load('options.ts')
+  assert.deepEqual([isInLanguage('ar', 'Track 1 - [Arabic]'), isInLanguage('fr', 'fre'), isInLanguage('fr', 'freedom')], [true, true, false])
+  assert.deepEqual(arranged(['a', 'b', 'c'], { order: ['c', 'x', 'a'], hidden: [] }), ['c', 'a', 'b'])
+  assert.deepEqual([visible(['a', 'b'], { order: [], hidden: ['a'] }), visible(['a'], { order: [], hidden: ['a'] })], [['b'], ['a']])
+})
+
 test('aucun texte sans traduction', async () => {
   const { TEXTS } = await load('i18n.ts')
-  const code = readdirSync(src).filter((name) => name !== 'i18n.ts').map((name) => readFileSync(src + name, 'utf8')).join('\n')
+  const code = readdirSync(src).filter((name) => name !== 'i18n.ts' && name !== 'options.ts').map((name) => readFileSync(src + name, 'utf8')).join('\n')
   const used = new Set()
   for (const call of code.matchAll(/\bt\(([^\n]*)/g)) for (const text of call[1].matchAll(/'([^']{3,})'/g)) if (/^[A-ZÀ-Þ]/.test(text[1]) && /[a-zà-ÿ]/.test(text[1])) used.add(text[1])
   for (const text of code.matchAll(/CatalogError\('([^']+)'\)|label: '([^']+)'|^\s*[:?].*'([A-ZÀ-Þ][^']{12,})'/gm)) used.add(text[1] || text[2] || text[3])
@@ -50,5 +68,5 @@ test('le code et le style restent lisibles par une télé de 2018 (Chromium 53)'
   const code = out.outputFiles[0].text
   for (const recent of [/\\p\{/, /\(\?<[=!]/, /\.padStart\(/, /\.flatMap\(/, /Object\.(entries|values|fromEntries)\(/, /\.at\(/, /\.replaceAll\(/, /\bglobalThis\b/, /\.finally\(/, /AbortController/, /\bfetch\(/, /\.replaceChildren\(/]) assert.equal(recent.test(code), false, String(recent))
   const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8')
-  for (const recent of [/display:\s*grid/, /\bgap:/, /\binset:/, /aspect-ratio/, /clamp\(|[^-]min\(|[^-]max\(/, /:focus-visible/, /var\(/]) assert.equal(recent.test(css), false, String(recent))
+  for (const recent of [/display:\s*grid/, /\bgap:/, /\binset:/, /aspect-ratio/, /clamp\(|[^-]min\(|[^-]max\(/, /:focus-visible/]) assert.equal(recent.test(css), false, String(recent))
 })

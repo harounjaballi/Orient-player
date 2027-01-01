@@ -11,6 +11,7 @@ const define = {
   // Valeurs publiques, déjà présentes dans chaque APK : l'accès aux données est contrôlé par la base.
   SUPABASE_URL: process.env.SUPABASE_URL || 'https://isjuqfywlzwarxfdskjn.supabase.co',
   SUPABASE_KEY: process.env.SUPABASE_ANON_KEY || 'sb_publishable_4Zn2Sv3H_gwRVTrLGWU8Vg_34WSRWqZ',
+  REALTIME_URL: process.env.REALTIME_URL || '', // seulement pour les essais
   CLIENT_SITE: process.env.CLIENT_SITE_URL || 'https://orient-player-client.vercel.app'
 }
 
@@ -25,7 +26,9 @@ for (const name of ['tizen', 'webos', 'vidaa']) {
   })
   cpSync(root + 'public/style.css', out + 'style.css')
   cpSync(root + '../app/src/main/res/font/plus_jakarta_sans.ttf', out + 'police.ttf')
-  for (const [tab, art] of [['live', 'live_tv'], ['movie', 'movies'], ['series', 'series'], ['favorites', 'favorites'], ['search', 'search']]) cpSync(`${root}../app/src/main/res/drawable/card_art_${art}.png`, `${out}carte_${tab}.png`)
+  for (const [tab, art] of [['live', 'live_tv'], ['movie', 'movies'], ['series', 'series'], ['radio', 'radios'], ['favorites', 'favorites'], ['search', 'search']]) cpSync(`${root}../app/src/main/res/drawable/card_art_${art}.png`, `${out}carte_${tab}.png`)
+  cpSync(root + '../app/src/main/res/font/reem_kufi_bold.ttf', out + 'marque.ttf')
+  cpSync(root + 'public/logo.png', out + 'logo.png')
   cpSync(root + '../app/src/main/res/drawable/img_orient_hero_cinema.webp', out + 'cinema.webp')
   const page = readFileSync(root + 'public/index.html', 'utf8')
     .replace('<!--MARQUE-->', name === 'tizen' ? '<script src="$WEBAPIS/webapis/webapis.js"></script>' : '<link rel="icon" href="icon.png">')
@@ -33,7 +36,7 @@ for (const name of ['tizen', 'webos', 'vidaa']) {
   writeFileSync(out + 'index.html', page)
   for (const size of name === 'webos' ? ['', '130'] : ['']) cpSync(`${root}public/icon${size || (name === 'webos' ? '80' : '512')}.png`, `${out}icon${size}.png`)
   if (name === 'vidaa') {
-    cpSync(root + 'node_modules/hls.js/dist/hls.light.min.js', out + 'hls.js')
+    cpSync(root + 'node_modules/hls.js/dist/hls.min.js', out + 'hls.js')
     cpSync(root + 'node_modules/mpegts.js/dist/mpegts.js', out + 'mpegts.js')
   }
 }
