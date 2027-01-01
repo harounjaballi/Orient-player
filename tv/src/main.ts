@@ -462,9 +462,15 @@ const cinema = createCinema({
 let tuned: Channel | null = null
 let onLive: (state: PlayerState) => void = () => undefined
 let startTimer = 0
+let lastTune = 0
+const FAST_ZAP_MS = 700
 const live = new LivePlayer(videoHolder, (state) => { if (state !== 'idle') onLive(state) })
+/** Un seul changement de chaîne est immédiat. */
 function tune(channel: Channel, wait = 0) {
   if (tuned && tuned.key === channel.key && live.state !== 'idle' && live.state !== 'failed') return
+  const now = Date.now()
+  if (now - lastTune < FAST_ZAP_MS) wait = Math.max(wait, 350)
+  lastTune = now
   tuned = channel
   live.stop()
   onLive('loading')
@@ -620,13 +626,13 @@ class PlayerScreen implements Screen {
     document.body.classList.add('watching')
     placeVideo(videoHolder, null)
     onLive = (state) => this.onState(state)
-    this.change(playing!, 0)
+    this.change(playing!)
   }
 
-  change(channel: Channel, wait = 350) {
+  change(channel: Channel) {
     this.closeMenu()
     this.showBanner(channel)
-    tune(channel, wait)
+    tune(channel)
     this.onState(live.state === 'idle' ? 'loading' : live.state)
   }
 
@@ -884,6 +890,8 @@ function diagnostic() {
     return (text: string, health: 'good' | 'weak' | 'bad') => { setText(box, text); box.className = 'line-value ' + health }
   }
   const internet = line(t('Internet')), speed = line(t('Vitesse')), server = currentPlaylist() ? line(t('Serveur de %1', currentPlaylist()!.name)) : null, orient = line(t('Serveur Orient Player'))
+  const opening = live.openingMs()
+  line(t('Ouverture des chaînes'), opening ? (opening / 1000).toFixed(1) + ' s' : t('Regardez d’abord une chaîne'))
   line(t('Version'), VERSION)
   line(t('Appareil'), modelName())
   line('MAC', identity.mac)

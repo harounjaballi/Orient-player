@@ -1,4 +1,5 @@
 import type { Channel } from './catalog.ts'
+import { fastestFirst, formatWorked, isPlaylist, isUnproven } from './formats.ts'
 import { needsRelay, relayed } from './net.ts'
 import { isInLanguage, options } from './options.ts'
 import { keepScreenOn, platform } from './platform.ts'
@@ -51,11 +52,14 @@ class SamsungEngine implements Engine {
   private time = 0
   private open = false
   private text: number | null = null
+  /** [quick] : démarrer avec peu d'avance, pour zapper vite. */
+  constructor(private readonly quick = false) {}
   start(url: string, events: Events) {
     const player = webapis.avplay
     try {
       player.open(url)
       this.open = true
+      if (this.quick) { try { player.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', 1) } catch { /* la télé garde son réglage */ } }
       sendBox()
       player.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX')
       player.setListener({
@@ -212,10 +216,12 @@ function choosePreferred(engine: Engine) {
   else if (tracks.some((track) => track.kind === 'text' && track.on)) engine.choose('text', null)
 }
 
-type Attempt = { engine: () => Engine; url: string }
+type Attempt = { engine: () => Engine; url: string; native?: boolean }
 export type PlayerState = 'idle' | 'loading' | 'playing' | 'retrying' | 'failed'
 
 const START_MS = 15_000
+/** Attente d'un format qui n'a encore jamais marché sur ce serveur, quand il en reste un autre. */
+const TRIAL_MS = 6_000
 const FROZEN_MS = 8_000
 const ROUNDS = 2
 
@@ -229,14 +235,20 @@ export class LivePlayer {
   private failures = 0
   private timer = 0
   private watch = 0
+  private openedAt = 0
+  private readonly openings: number[] = []
   state: PlayerState = 'idle'
   constructor(private readonly holder: HTMLElement, private readonly onState: (state: PlayerState) => void) {}
+
+  /** Temps habituel entre la demande d'une chaîne et son image, en millisecondes. Zéro : aucune chaîne ouverte. */
+  openingMs() { return this.openings.length ? this.openings.slice().sort((a, b) => a - b)[this.openings.length >> 1] : 0 }
 
   play(channel: Channel) {
     this.stop()
     this.attempts = this.waysToPlay(channel)
     this.at = this.rounds = this.failures = 0
     this.hasPlayed = false
+    this.openedAt = channel.kind === 'radio' ? 0 : Date.now()
     keepScreenOn(true)
     this.launch('loading')
   }
@@ -260,16 +272,16 @@ export class LivePlayer {
   }
 
   private waysToPlay(channel: Channel): Attempt[] {
-    if (platform === 'tizen') return channel.urls.slice().reverse().map((url) => ({ url, engine: () => new SamsungEngine() }))
+    if (platform === 'tizen') return fastestFirst(channel.urls).map((url) => ({ url, native: true, engine: () => new SamsungEngine(this.rounds === 0 && !this.hasPlayed) }))
     const ways: Attempt[] = []
-    const add = (kind: 'native' | 'audio' | 'hls' | 'mpegts', url: string) => ways.push({ url, engine: () => new VideoEngine(kind, this.holder) })
+    const add = (kind: 'native' | 'audio' | 'hls' | 'mpegts', url: string) => ways.push({ url, native: kind === 'native', engine: () => new VideoEngine(kind, this.holder) })
     if (channel.kind === 'radio' && !/\.m3u8(?:\?|$)/i.test(channel.urls[0])) { add('audio', channel.urls[0]); return ways }
+    // Le lecteur de la télé d'abord, dans ses deux formats : il demande bien moins de travail que les bibliothèques.
+    if (platform !== 'web') fastestFirst(channel.urls).forEach((url) => add('native', url))
+    if (platform === 'webos') return ways
     for (const url of channel.urls) {
       const other = relayed(url)
-      const playlist = /\.m3u8(?:\?|$)/i.test(url)
-      const library = playlist ? 'hls' : 'mpegts'
-      if (platform !== 'web') add('native', url)
-      if (platform === 'webos') continue
+      const library = isPlaylist(url) ? 'hls' : 'mpegts'
       if (other && needsRelay) add(library, other)
       add(library, url)
       if (other && !needsRelay) add(library, other)
@@ -286,12 +298,18 @@ export class LivePlayer {
     this.engine = engine
     this.set(state)
     const fail = () => { if (this.engine === engine) this.failed() }
-    this.timer = window.setTimeout(fail, START_MS)
+    const isTrial = attempt.native && !this.hasPlayed && this.at + 1 < this.attempts.length && isUnproven(attempt.url)
+    this.timer = window.setTimeout(fail, isTrial ? TRIAL_MS : START_MS)
     engine.start(attempt.url, {
       onError: fail,
       onPlaying: () => {
         if (this.engine !== engine) return
         clearTimeout(this.timer)
+        if (!this.hasPlayed) {
+          // Une seule adresse, ou un format lu par une bibliothèque, n'apprend rien sur le serveur.
+          if (attempt.native && this.attempts.some((other) => other.native && other.url !== attempt.url)) formatWorked(attempt.url, this.at > 0)
+          if (this.openedAt) { this.openings.push(Date.now() - this.openedAt); if (this.openings.length > 10) this.openings.shift() }
+        }
         this.hasPlayed = true
         this.set('playing')
         setTimeout(() => { if (this.engine === engine) choosePreferred(engine) }, 800)

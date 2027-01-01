@@ -70,3 +70,23 @@ test('le code et le style restent lisibles par une télé de 2018 (Chromium 53)'
   const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8')
   for (const recent of [/display:\s*grid/, /\bgap:/, /\binset:/, /aspect-ratio/, /clamp\(|[^-]min\(|[^-]max\(/, /:focus-visible/]) assert.equal(recent.test(css), false, String(recent))
 })
+
+test('le format de chaîne le plus rapide d’abord, retenu pour chaque serveur', async () => {
+  const kept = {}
+  globalThis.localStorage = { getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value } }
+  const { fastestFirst, formatWorked, isUnproven } = await load('formats.ts')
+  const urls = ['http://a.tv/live/u/p/1.m3u8', 'http://a.tv/live/u/p/1.ts'], [hls, ts] = urls
+  assert.deepEqual(fastestFirst(urls), [ts, hls])
+  assert.deepEqual(fastestFirst(['http://a.tv/1.m3u8']), ['http://a.tv/1.m3u8'])
+  assert.equal(isUnproven(ts), true)
+  formatWorked(hls, true)
+  assert.deepEqual(fastestFirst(urls), [ts, hls]) // une chaîne ne suffit pas
+  formatWorked(hls, true)
+  assert.deepEqual(fastestFirst(urls), urls)
+  assert.deepEqual(fastestFirst(urls.map((url) => url.replace('a.tv', 'b.tv')))[0], 'http://b.tv/live/u/p/1.ts')
+  formatWorked(hls, false)
+  assert.deepEqual(fastestFirst(urls), urls)
+  formatWorked(ts, true)
+  assert.deepEqual(fastestFirst(urls), [ts, hls])
+  assert.equal(isUnproven(ts), false)
+})
