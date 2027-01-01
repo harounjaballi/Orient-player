@@ -182,6 +182,8 @@ export const TEXTS: { [french: string]: [string, string] } = {
   'Internet': ['Internet', 'الإنترنت'],
   'Vitesse': ['Speed', 'السرعة'],
   'Serveur de %1': ['Server of %1', 'خادم %1'],
+  'Ouverture des chaînes': ['Channel opening', 'فتح القنوات'],
+  'Regardez d’abord une chaîne': ['Watch a channel first', 'شاهد قناة أولا'],
   'Serveur Orient Player': ['Orient Player server', 'خادم Orient Player'],
   'Version': ['Version', 'الإصدار'],
   'Diagnostic': ['Diagnostic', 'التشخيص'],

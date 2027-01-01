@@ -23,6 +23,9 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 
 private const val SMALL_BUFFER_BYTES = 24 * 1024 * 1024
 private const val START_BUFFER_MS = 500
+
+/** Une chaîne démarre avec moins d'avance, pour zapper plus vite. Après une coupure, [RESTART_BUFFER_MS] évite les saccades. */
+private const val LIVE_START_BUFFER_MS = 250
 private const val RESTART_BUFFER_MS = 2_000
 
 /** Débit supposé au premier démarrage. La valeur d'ExoPlayer dépend du pays et ferait commencer certaines chaînes en basse qualité. */
@@ -30,15 +33,16 @@ private const val INITIAL_BITRATE = 10_000_000L
 
 /** Beaucoup de serveurs IPTV redirigent de http vers https (ou l'inverse), ce qu'ExoPlayer refuse par défaut. */
 @OptIn(UnstableApi::class)
-internal fun iptvPlayerBuilder(context: Context): ExoPlayer.Builder {
+internal fun iptvPlayerBuilder(context: Context, isLive: Boolean): ExoPlayer.Builder {
     val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    if (isLive) http.setTransferListener(OpeningTimes)
     // Beaucoup de chaînes n'envoient jamais d'image IDR : sans cette option, ExoPlayer l'attendrait sans fin.
     val extractors = DefaultExtractorsFactory().setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
     val builder = ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors))
         .setBandwidthMeter(DefaultBandwidthMeter.Builder(context).setInitialBitrateEstimate(INITIAL_BITRATE).build())
     val buffer = DefaultLoadControl.Builder().setBufferDurationsMs(
-        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, START_BUFFER_MS, RESTART_BUFFER_MS
+        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, if (isLive) LIVE_START_BUFFER_MS else START_BUFFER_MS, RESTART_BUFFER_MS
     )
     // Par défaut, ExoPlayer peut garder plus de 130 Mo de vidéo d'avance : trop pour une petite box.
     if (context.hasSmallMemory()) buffer.setTargetBufferBytes(SMALL_BUFFER_BYTES)

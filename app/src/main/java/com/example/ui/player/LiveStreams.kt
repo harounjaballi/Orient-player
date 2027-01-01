@@ -48,11 +48,17 @@ internal object LiveFormats {
 internal class ZapPace {
     private var lastChange = 0L
 
-    suspend fun waitIfFast() {
+    /** Quitte la chaîne en cours dans [player], prêt pour la suivante. */
+    suspend fun leaveChannel(player: Player) {
         val now = SystemClock.elapsedRealtime()
         val fast = now - lastChange < FAST_ZAP_MS
         lastChange = now
+        // stop() éteint le décodeur. Sans lui, la chaîne suivante remplace l'ancienne, dont la connexion se ferme aussi.
+        val keepsDecoder = !fast && player.mediaItemCount > 0 && player.playbackState != Player.STATE_IDLE && DecoderReuse.isPossible(player)
+        if (player.mediaItemCount > 0 && !keepsDecoder) player.stop()
         if (fast) delay(ZAP_DELAY_MS)
+        DecoderReuse.opening(keepsDecoder)
+        OpeningTimes.opening()
     }
 }
 

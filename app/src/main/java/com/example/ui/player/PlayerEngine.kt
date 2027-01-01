@@ -40,7 +40,12 @@ object PlayerEngines {
 
     fun create(context: Context, vlc: Boolean, isLive: () -> Boolean): Player =
         if (vlc) VlcPlayer(context, isLive)
-        else iptvPlayerBuilder(context).setSeekBackIncrementMs(10_000L).setSeekForwardIncrementMs(10_000L).build().also { TrackPreferences.applyTo(it) }
+        else iptvPlayerBuilder(context, isLive()).setSeekBackIncrementMs(10_000L).setSeekForwardIncrementMs(10_000L).build().also {
+            TrackPreferences.applyTo(it)
+            if (isLive()) it.addListener(object : Player.Listener {
+                override fun onRenderedFirstFrame() = OpeningTimes.imageShown()
+            })
+        }
 }
 
 /** Le flux contient un son ou une image que cet appareil ne sait pas décoder (AC3, DTS, MPEG-2…). */
