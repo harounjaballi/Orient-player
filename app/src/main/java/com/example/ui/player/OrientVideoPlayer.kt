@@ -518,8 +518,17 @@ fun OrientFullscreenVideoPlayer(
     ) {
         VideoSurface(player, resizeMode, keepScreenOn = isPlaying || isBuffering, Modifier.fillMaxSize())
 
-        // Buffering / Reconnecting Indicator
-        if (isBuffering) {
+        // Chaîne en direct : une barre fine en bas. Le nom est déjà dans les commandes quand elles restent affichées.
+        val isOpening = item.isLiveChannel && !hasStarted && errorMessage == null
+        val showsChannel = isOpening && !showChannelMenu && (!showControls || (remote && videoFocused))
+        if (showsChannel) OpeningChannel(item, Modifier.align(Alignment.BottomStart).padding(start = 32.dp, end = 32.dp, bottom = 32.dp))
+        if (item.isLiveChannel && isBuffering && errorMessage == null) {
+            SlowChannelText(item.streamUrl, Modifier.align(Alignment.Center))
+            OpeningBar(item.streamUrl, Modifier.align(Alignment.BottomCenter))
+        }
+
+        // Film ou épisode qui charge, chaîne qui revient après une coupure
+        if (isBuffering && (!item.isLiveChannel || errorMessage != null)) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -582,7 +591,7 @@ fun OrientFullscreenVideoPlayer(
 
         // Custom OSD Overlay Controls
         AnimatedVisibility(
-            visible = showControls,
+            visible = showControls && !showsChannel,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -1174,13 +1183,7 @@ fun OrientMiniPlayerPreview(
         VideoSurface(miniPlayer, AspectRatioFrameLayout.RESIZE_MODE_ZOOM, keepScreenOn = false, Modifier.fillMaxSize())
 
         if (isBuffering) {
-            CircularProgressIndicator(
-                color = OrientTurquoise,
-                strokeWidth = 2.5.dp,
-                modifier = Modifier
-                    .size(34.dp)
-                    .align(Alignment.Center)
-            )
+            SlowChannelText(streamUrl, Modifier.align(Alignment.Center))
         }
 
         Column(
@@ -1206,6 +1209,7 @@ fun OrientMiniPlayerPreview(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (isBuffering) OpeningBar(streamUrl, Modifier.align(Alignment.BottomCenter))
     }
 }
 
