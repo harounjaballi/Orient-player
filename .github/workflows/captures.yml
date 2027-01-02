@@ -1,0 +1,35 @@
+name: Essai demarrage
+on: { push: { branches: [captures-tmp] } }
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 9.3.1 }
+      - run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          python3 logs.py; gradle --no-configuration-cache :app:assembleDistribution; cp app/build/outputs/apk/distribution/app-distribution.apk apres.apk
+          sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg >/dev/null
+          ffmpeg -y -loglevel error -f lavfi -i testsrc2=s=1280x720:r=25 -f lavfi -i sine=440:r=48000 -t 300 -c:v libx264 -preset ultrafast -profile:v baseline -b:v 3M -maxrate 3M -bufsize 3M -pix_fmt yuv420p -g 50 -c:a aac v.ts
+          ffmpeg -y -loglevel error -i v.ts -c copy -bsf:a aac_adtstoasc -movflags +faststart f.mp4
+          ffmpeg -y -loglevel error -f lavfi -i mandelbrot=s=1280x720:start_scale=0.02 -frames:v 1 fond.jpg; mkdir seg; ffmpeg -y -loglevel error -i v.ts -c copy -f segment -segment_time 4 seg/%04d.ts
+          ffmpeg -y -loglevel error -stream_loop 9 -i demo/match.ts -c:v libx264 -preset ultrafast -profile:v baseline -b:v 3M -maxrate 3M -bufsize 3M -g 50 -pix_fmt yuv420p -c:a aac -af aresample=async=1 demo_v.ts; ffmpeg -y -loglevel error -i demo_v.ts -t 300 -c copy -bsf:a aac_adtstoasc -movflags +faststart f.mp4; mkdir demo_seg; ffmpeg -y -loglevel error -i demo_v.ts -c copy -f segment -segment_time 4 demo_seg/%04d.ts
+          (nohup python3 serveur.py > serveur.log 2>&1 &)
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 30, arch: x86, target: android-tv, profile: tv_1080p, ram-size: 2048M, emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot, script: "python3 essai.py" }
+      - if: always()
+        run: |
+          grep -oE "live/.*" serveur.log | sed -E 's/[0-9]+\.(ts|m3u8)/X.\1/' | sort | uniq -c | sed 's/^/[serveur] /'
+          pip install -q pillow; python3 - <<'PY'
+          import glob,io,base64
+          from PIL import Image,ImageDraw
+          for x in sorted(glob.glob('app/build/captures/*.png')):
+              b=io.BytesIO(); Image.open(x).convert('RGB').resize((1600,900),Image.LANCZOS).save(b,'WEBP',quality=84); s=base64.b64encode(b.getvalue()).decode()
+              for i in range(0,len(s),8000): print('IMG:doc_'+x.split('/')[-1][:-4]+':'+s[i:i+8000])
+          PY
