@@ -477,7 +477,7 @@ fun OrientFullscreenVideoPlayer(
                         return@onKeyEvent true
                     }
                     KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN -> if (item.isLiveChannel) {
-                        onZapChannel(if (code == KeyEvent.KEYCODE_CHANNEL_UP) -1 else 1)
+                        onZapChannel(if (code == KeyEvent.KEYCODE_CHANNEL_UP) 1 else -1)
                         return@onKeyEvent true
                     }
                 }

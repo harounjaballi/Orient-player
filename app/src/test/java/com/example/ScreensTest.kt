@@ -310,6 +310,23 @@ class ScreensTest {
     }
 
     @Test
+    fun touchesChainePleinEcran() {
+        ajouterCatalogue()
+        val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
+        entrer(viewModel)
+        waitFor { viewModel.visibleChannels.value.isNotEmpty() }
+        val chaines = viewModel.visibleChannels.value
+        rule.runOnUiThread { viewModel.selectChannel(chaines[1], true) }
+        waitFor { rule.onAllNodesWithTag("fullscreen_video_player").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("fullscreen_video_player").requestFocus()
+        rule.onNodeWithTag("fullscreen_video_player").performKeyInput { pressKey(Key.ChannelUp) }
+        waitFor { viewModel.fullscreenPlayback.value?.channelId == chaines[2].id }
+        rule.onNodeWithTag("fullscreen_video_player").performKeyInput { pressKey(Key.ChannelDown) }
+        waitFor { viewModel.fullscreenPlayback.value?.channelId == chaines[1].id }
+        rule.runOnUiThread { viewModel.savePlaybackProgressAndClose(0L, 0L) }
+    }
+
+    @Test
     fun guideTvEnGrille() {
         ajouterCatalogue()
         val viewModel = ViewModelProvider(rule.activity)[OrientViewModel::class.java]
